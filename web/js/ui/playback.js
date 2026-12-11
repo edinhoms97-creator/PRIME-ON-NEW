@@ -36,7 +36,7 @@ export async function playTitle(kind, item, screen, selectedEpisode) {
   const demo = provider.kind === 'demo';
   screen.setAttribute('aria-busy', 'true');
   try {
-    if (!demo && (series ? !item.episodes?.length : !item.ext && !item.streamId)) {
+    if (series ? !item.episodes?.length : !demo && !item.ext && !item.streamId) {
       try { item = { ...item, ...await provider.detail(kind, item.id) }; }
       catch (err) {
         // Alguns painéis não implementam get_vod_info, mas oferecem o filme.
@@ -44,6 +44,7 @@ export async function playTitle(kind, item, screen, selectedEpisode) {
       }
     }
     if (!screen.isConnected || provider !== getProvider() || document.hidden) return;
+    if (series && !item.episodes?.length) throw new XtreamError('empty', 'Nenhum episódio disponível para esta série.');
     const episode = series ? selectedEpisode || resumeEpisode(item) : null;
     const media = episode || item;
     const mediaKind = series ? 'episode' : 'vod';

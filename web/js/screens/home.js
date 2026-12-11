@@ -49,7 +49,8 @@ function heroBanner(featured) {
     if (!item || next.key !== item.key || next.backdrop !== item.backdrop || next.poster !== item.poster) {
       clear(media);
       const fallback = './assets/img/hero.jpg';
-      media.appendChild(artwork(live ? [fallback] : [next.backdrop, next.poster, fallback], '', true));
+      media.classList.toggle('hero-live', live && !!next.logo);
+      media.appendChild(artwork([next.backdrop, next.poster, fallback], '', true));
     }
     item = next;
   }
@@ -111,13 +112,12 @@ export function renderHome() {
   const { featured, trending } = store.catalog;
   const hero = featured.length ? heroBanner(featured) : null;
   const openInfo = item => router.go(`detalhe/${item.kind}/${item.id}`);
-  const target = { live: 'tv', series: 'series', vod: 'filmes' }[trending[0]?.kind];
-  const rail = h('section', { class: 'rail-section' }, railHeader('Em alta', target),
+  const rail = h('section', { class: 'rail-section' }, railHeader('Em alta', 'alta'),
     h('div', { class: 'rail' }, trending.map(it => tileCard(it, { onOpen: openInfo }))));
   const history = h('section', { class: 'rail-section' });
   function paintHistory() {
     clear(history);
-    history.append(railHeader('Histórico', store.history.length ? 'watchlist' : null),
+    history.append(railHeader('Histórico', store.history.length ? 'historico' : null),
       store.history.length
         ? h('div', { class: 'rail' }, store.history.slice(0, 10).map(entry => histCard(entry, { onOpen: openInfo })))
         : h('p', { class: 'rail-more', style: { padding: '.4rem 0 1rem' } }, 'O que você assistir aparece aqui.'));

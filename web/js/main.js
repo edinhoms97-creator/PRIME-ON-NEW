@@ -7,7 +7,7 @@ import { store } from './core/store.js';
 import { renderCatalog } from './screens/catalog.js';
 import { renderDetail } from './screens/detail.js';
 import { renderHome } from './screens/home.js';
-import { renderList } from './screens/list.js';
+import { renderList, renderRail } from './screens/list.js';
 import { renderLogin } from './screens/login.js';
 import { disposeGrids } from './ui/grid.js';
 import { closeMenus } from './ui/header.js';
@@ -49,6 +49,8 @@ const ROUTES = {
   series: (r) => renderCatalog(r, 'series'),
   novos: renderList,
   watchlist: renderList,
+  alta: renderRail,
+  historico: renderRail,
   detalhe: (r) => renderDetail(r),
 };
 
@@ -136,6 +138,11 @@ addEventListener('keydown', (e) => {
   const t = document.activeElement;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
   if (!store.catalog || isPlayerOpen() || isSearchOpen()) return;
+  if (e.key === 'ContextMenu' && t?.matches('button[data-key]')) {
+    e.preventDefault();
+    t.querySelector('.wl-btn')?.click();
+    return;
+  }
   if ((e.key.toLowerCase() === 'i' || e.key === 'Info') && t?.matches('.ch-card')) {
     e.preventDefault();
     router.go(`detalhe/live/${t.dataset.key.slice(5)}`);

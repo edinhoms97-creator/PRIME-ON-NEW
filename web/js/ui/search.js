@@ -10,7 +10,7 @@ let overlay = null;
 export function openSearch({ initial = '' } = {}) {
   closeSearch();
 
-  const input = h('input', { type: 'text', placeholder: 'Busque por canal, filme ou série', value: initial, autofocus: true });
+  const input = h('input', { type: 'text', focusable: true, placeholder: 'Busque por canal, filme ou série', value: initial, autofocus: true });
   const body = h('div', { class: 'search-body' });
 
   const run = debounce(() => {
@@ -41,12 +41,12 @@ export function openSearch({ initial = '' } = {}) {
   const el = h('div', { class: 'search-overlay', role: 'dialog', 'aria-label': 'Busca' },
     h('div', { class: 'search-top' },
       h('div', { class: 'search-input-wrap' }, h('span', { html: icon('search') }), input),
-      h('button', { class: 'btn btn-ghost', onClick: () => closeSearch() }, 'Fechar')),
+      h('button', { class: 'btn btn-ghost', focusable: true, onClick: () => closeSearch() }, 'Fechar')),
     body);
 
   el.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSearch(); }
-    if (e.key === 'ArrowDown' && e.target === input) { e.preventDefault(); el.querySelector('[data-focus="1"]')?.focus(); }
+    if (e.key === 'ArrowDown' && e.target === input) { e.preventDefault(); el.querySelector('.grid > [data-focus="1"]')?.focus(); }
   });
 
   document.getElementById('overlays').appendChild(el);

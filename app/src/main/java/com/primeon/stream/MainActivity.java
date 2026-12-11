@@ -114,6 +114,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         foreground = true;
+        applySystemBars(true);
         if (!rendererLost) web.onResume();
     }
 

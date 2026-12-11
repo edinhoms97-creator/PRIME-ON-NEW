@@ -269,3 +269,25 @@ for (const format of ['m3u8', 'ts']) {
     await expect(page.locator('video')).toHaveCount(0);
   });
 }
+
+test('Assistir direto na série em destaque, histórico e favoritos com controle remoto', async ({ page }) => {
+  await page.goto(`${origin}/index.html?demo=1`);
+  await page.locator('.hero-dots button').nth(2).click();
+  await page.locator('.hero-actions .btn-primary').click();
+  await expect(page.locator('.player-title')).toHaveText('CIDADE ESCURA');
+  await expect(page.locator('.player-sub')).toContainText('T1 • E1');
+  await page.keyboard.press('Escape');
+  await page.getByText('Ver tudo').last().click();
+  await expect(page.locator('.catalog-title')).toHaveText('HISTÓRICO');
+  await expect(page.locator('.grid .hist-card').first()).toHaveAttribute('data-key', 'series:201');
+  await page.evaluate(() => window.primeBack());
+  await page.getByText('Ver tudo').first().click();
+  await expect(page.locator('.catalog-title')).toHaveText('EM ALTA');
+  await go(page, 'tv');
+  const channel = page.locator('.ch-card').first();
+  await channel.focus();
+  await page.keyboard.press('ContextMenu');
+  await expect(channel.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-cat="fav"]').click();
+  await expect(page.locator('.ch-card')).toHaveCount(1);
+});
