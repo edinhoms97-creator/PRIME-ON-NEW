@@ -1,0 +1,17 @@
+{
+  "name": "prime-on",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node scripts/web.mjs",
+    "dev": "node scripts/web.mjs --serve"
+  },
+  "dependencies": {
+    "hls.js": "1.7.5"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

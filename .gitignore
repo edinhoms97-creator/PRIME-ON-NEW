@@ -1,0 +1,22 @@
+# Arquivos locais, chaves e binários de distribuição
+/dropbox/
+/entrega/
+*.apk
+*.aab
+*.idsig
+*.keystore
+*.jks
+*.p12
+*.pem
+.env*
+local.properties
+
+# Build e IDEs
+.gradle/
+.idea/
+*.iml
+build/
+node_modules/
+playwright-report/
+test-results/
+.DS_Store

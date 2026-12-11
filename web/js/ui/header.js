@@ -1,0 +1,96 @@
+import { h, icon } from '../core/dom.js';
+import { store } from '../core/store.js';
+
+const NAV = [
+  { id: 'home', label: 'Home', href: '#/home' },
+  { id: 'tv', label: 'TV', href: '#/tv' },
+  { id: 'filmes', label: 'Filmes', href: '#/filmes' },
+  { id: 'series', label: 'Séries', href: '#/series' },
+  { id: 'novos', label: 'Novos & Recentes', href: '#/novos' },
+  { id: 'watchlist', label: 'Watch List', href: '#/watchlist' },
+];
+
+let openMenuEl = null;
+
+export function closeMenus() {
+  if (openMenuEl) { openMenuEl.remove(); openMenuEl = null; }
+}
+
+function menu(content, anchor) {
+  closeMenus();
+  const el = h('div', { class: 'menu' }, content);
+  el.style.right = `${window.innerWidth - anchor.getBoundingClientRect().right}px`;
+  el.style.top = `${anchor.getBoundingClientRect().bottom + 10}px`;
+  document.querySelector('.screen')?.appendChild(el);
+  openMenuEl = el;
+  setTimeout(() => {
+    const off = (e) => {
+      if (!el.contains(e.target) && !anchor.contains(e.target)) { closeMenus(); document.removeEventListener('pointerdown', off); }
+    };
+    document.addEventListener('pointerdown', off);
+  }, 0);
+  return el;
+}
+
+export function renderHeader({ active = 'home', onSearch, onLogout, user } = {}) {
+  const nav = h('nav', { class: 'nav', role: 'navigation' },
+    NAV.map((n) => h('a', {
+      href: n.href,
+      class: n.id === active ? 'is-active' : '',
+      focusable: true,
+      'data-nav': n.id,
+    }, n.label)));
+
+  const search = h('button', { class: 'search-field', focusable: true, onClick: () => onSearch?.(), title: 'Buscar (tecla /)' },
+    h('span', { html: icon('search') }),
+    h('input', { type: 'text', placeholder: 'Buscar', readonly: true, tabindex: '-1' }));
+
+  const bell = h('button', { class: 'icon-btn', focusable: true, title: 'Notificações', onClick: () => notifications(bell) },
+    h('span', { html: icon('bell') }), h('i', { class: 'dot' }));
+
+  const avatar = h('button', { class: 'avatar', focusable: true, title: 'Perfil', onClick: () => profile(avatar, user, onLogout) },
+    (user?.username || 'PN').slice(0, 2).toUpperCase());
+
+  return h('header', { class: 'header' },
+    h('a', { class: 'brand', href: '#/home', focusable: true },
+      h('em', {}, 'PRIME'), h('strong', {}, 'ON')),
+    nav,
+    h('div', { class: 'header-tools' }, search, bell, avatar));
+}
+
+function notifications(anchor) {
+  const items = [
+    ['Novo episódio de Cidade Escura', 'T2 • E5 já disponível', false],
+    ['Horizonte entrou no catálogo', 'Adicionado aos lançamentos', false],
+    ['Sua lista foi sincronizada', 'Watch List atualizada', true],
+  ];
+  menu([
+    h('div', { class: 'menu-head' }, 'Notificações', h('span', { style: { color: 'var(--txt-4)' } }, '3')),
+    ...items.map(([t, s, read]) => h('div', { class: 'notif' },
+      h('i', { class: `notif-dot ${read ? 'read' : ''}` }),
+      h('div', {}, h('p', {}, t), h('span', {}, s)))),
+  ], anchor);
+}
+
+function profile(anchor, user, onLogout) {
+  const name = user?.username || 'demonstração';
+  const servidor = store.session?.demo ? 'Modo demonstração' : (store.session?.url || '—');
+  menu([
+    h('div', { style: { padding: '.6rem .6rem .2rem' } },
+      h('div', { style: { display: 'flex', gap: '.75rem', alignItems: 'center' } },
+        h('div', { class: 'avatar', style: { width: '2.6rem', height: '2.6rem' } }, name.slice(0, 2).toUpperCase()),
+        h('div', {},
+          h('div', { style: { fontWeight: '600', color: '#fff', fontSize: '.875rem' } }, name),
+          h('div', { style: { fontSize: '.6875rem', color: 'var(--txt-3)' } }, servidor)))),
+    h('div', { class: 'menu-sep' }),
+    h('div', { class: 'menu-note' }, user?.status ? `Status da conta: ${user.status}` : 'Conta local — credenciais salvas neste aparelho.'),
+    h('div', { class: 'menu-sep' }),
+    h('button', { class: 'menu-item', onClick: () => { closeMenus(); location.hash = '#/watchlist'; } },
+      h('span', { html: icon('list') }), 'Minha Watch List'),
+    h('button', { class: 'menu-item', onClick: () => { closeMenus(); location.hash = '#/novos'; } },
+      h('span', { html: icon('clock') }), 'Novos & Recentes'),
+    h('div', { class: 'menu-sep' }),
+    h('button', { class: 'menu-item is-danger', onClick: () => { closeMenus(); onLogout?.(); } },
+      h('span', { html: icon('logout') }), 'Sair da conta'),
+  ], anchor);
+}

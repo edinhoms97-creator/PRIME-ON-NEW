@@ -1,0 +1,111 @@
+/* ==========================================================================
+   PRIME ON — player 16:9
+   ========================================================================== */
+.player{
+  position:fixed;inset:0;z-index:120;background:#000;
+  display:grid;place-items:center;
+  animation:playerIn 240ms var(--ease-out) both;
+}
+@keyframes playerIn{from{opacity:0}to{opacity:1}}
+.player.is-closing{animation:playerOut 180ms var(--ease) both}
+@keyframes playerOut{to{opacity:0}}
+
+.player-frame{
+  position:relative;
+  width:min(100vw,calc(100vh * 16 / 9));
+  height:min(100vh,calc(100vw * 9 / 16));
+  background:#040404;overflow:hidden;
+}
+.player-frame video{width:100%;height:100%;object-fit:contain;background:#000;display:block}
+
+/* sinal simulado (modo demonstração / provedor sem stream) */
+.player-signal{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden}
+.signal-bg{position:absolute;inset:0;background-size:cover;background-position:center;filter:grayscale(1) brightness(.35) blur(.4rem);opacity:.55}
+.player-signal::before{opacity:.55}
+.player-signal::before{
+  content:'';position:absolute;inset:0;
+  background:
+    radial-gradient(60% 60% at 50% 42%,rgba(255,255,255,.10),transparent 70%),
+    repeating-linear-gradient(180deg,rgba(255,255,255,.035) 0 1px,transparent 1px 3px),
+    #0a0a0a;
+  animation:signalDrift 9s linear infinite;
+}
+@keyframes signalDrift{from{background-position:0 0,0 0}to{background-position:0 0,0 120px}}
+.signal-inner{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:.9rem;text-align:center;padding:1rem}
+.signal-logo{max-width:14rem;max-height:6rem;object-fit:contain;filter:drop-shadow(0 1rem 2rem rgba(0,0,0,.6))}
+.signal-name{font-family:var(--f-brand);font-size:2.2rem;letter-spacing:.16em;color:#fff}
+.signal-tag{display:inline-flex;align-items:center;gap:.45rem;font-size:.6875rem;letter-spacing:.22em;text-transform:uppercase;color:rgba(255,255,255,.55)}
+.signal-tag i{width:.4rem;height:.4rem;border-radius:50%;background:#fff;animation:blink 1.6s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.15}}
+.signal-clock{position:absolute;right:1.4rem;bottom:1.2rem;z-index:2;font-size:.72rem;letter-spacing:.16em;color:rgba(255,255,255,.45);font-variant-numeric:tabular-nums}
+
+/* HUD */
+.player-hud{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;justify-content:space-between;
+  opacity:1;transition:opacity 260ms var(--ease)}
+.player.is-idle .player-hud{opacity:0;pointer-events:none}
+.player.is-idle{cursor:none}
+.player-top{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;
+  padding:1.15rem 1.5rem 3rem;
+  background:linear-gradient(180deg,rgba(0,0,0,.86),rgba(0,0,0,.55) 45%,transparent);
+}
+.player-info{display:flex;flex-direction:column;gap:.2rem;min-width:0}
+.player-kicker{display:flex;align-items:center;gap:.6rem;margin-bottom:.15rem}
+.player-title{font-size:1.05rem;font-weight:600;color:#fff;letter-spacing:.01em}
+.player-sub{font-size:.78rem;color:rgba(255,255,255,.6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40rem}
+.player-top-actions{display:flex;align-items:center;gap:.35rem;flex:0 0 auto}
+
+.player-bottom{
+  padding:3rem 1.5rem 1.25rem;
+  background:linear-gradient(0deg,rgba(0,0,0,.94),rgba(0,0,0,.6) 55%,transparent);
+}
+.seek{position:relative;height:.4rem;border-radius:1rem;background:rgba(255,255,255,.24);cursor:pointer;touch-action:none}
+.seek:hover{height:.5rem}
+.seek-buffer{position:absolute;inset:0 auto 0 0;background:rgba(255,255,255,.32);border-radius:inherit}
+.seek-fill{position:absolute;inset:0 auto 0 0;background:#fff;border-radius:inherit}
+.seek-knob{
+  position:absolute;top:50%;width:.85rem;height:.85rem;border-radius:50%;background:#fff;
+  transform:translate(-50%,-50%);box-shadow:0 0 0 .15rem rgba(0,0,0,.35);
+  opacity:0;transition:opacity var(--t-fast)
+}
+.seek:hover .seek-knob,.seek.is-drag .seek-knob{opacity:1}
+.seek-times{display:flex;justify-content:space-between;font-size:.72rem;color:rgba(255,255,255,.65);margin-top:.45rem;font-variant-numeric:tabular-nums}
+
+.player-controls{display:flex;align-items:center;gap:.9rem;margin-top:.55rem}
+.player-controls .spacer{flex:1}
+.pbtn{
+  display:grid;place-items:center;width:2.55rem;height:2.55rem;border-radius:50%;
+  color:#fff;transition:background var(--t-fast) var(--ease),transform var(--t-fast) var(--ease),color var(--t-fast) var(--ease);
+}
+.pbtn:hover{background:rgba(255,255,255,.16)}
+.pbtn:active{transform:scale(.94)}
+.pbtn svg{width:1.35rem;height:1.35rem}
+.pbtn.is-main{width:3.1rem;height:3.1rem;background:rgba(255,255,255,.14)}
+.pbtn.is-main:hover{background:#fff;color:#000}
+.pbtn.is-main svg{width:1.6rem;height:1.6rem}
+.pbtn:focus-visible{box-shadow:0 0 0 2px #fff}
+.pbtn .lbl{font-size:.7rem;letter-spacing:.08em;white-space:nowrap}
+
+.vol{display:flex;align-items:center;gap:.5rem}
+.vol input{width:6rem;accent-color:#fff}
+
+/* erro de reprodução */
+.player-error{
+  position:absolute;inset:0;z-index:6;display:grid;place-items:center;text-align:center;
+  background:rgba(4,4,4,.92);padding:2rem;
+}
+.player-error .state-ico{border-color:rgba(255,255,255,.45)}
+.player-error .state p{max-width:30rem}
+.player-error .err-code{font-size:.6875rem;letter-spacing:.16em;text-transform:uppercase;color:var(--txt-4);margin-top:.2rem}
+
+/* próximos canais (zapping) */
+.zap-list{
+  position:absolute;right:1.4rem;top:50%;transform:translateY(-50%);z-index:5;
+  display:flex;flex-direction:column;gap:.35rem;width:15rem;
+  opacity:0;pointer-events:none;transition:opacity var(--t) var(--ease);
+}
+.player.is-zapping .zap-list{opacity:1}
+.zap-item{display:flex;align-items:center;gap:.6rem;padding:.4rem .6rem;border-radius:.4rem;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.14);font-size:.75rem;color:rgba(255,255,255,.75)}
+.zap-item.is-active{border-color:#fff;color:#fff;background:rgba(255,255,255,.14)}
+.zap-item b{font-variant-numeric:tabular-nums;font-weight:600;font-size:.7rem;color:var(--txt-3)}
+.zap-item.is-active b{color:#fff}
