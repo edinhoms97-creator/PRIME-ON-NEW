@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mkdir -p build/test-media
-ffmpeg -v error -y -f lavfi -i color=c=gray:s=160x120:r=15 -f lavfi -i sine=frequency=300 \
-  -t 25 -c:v libx264 -preset ultrafast -profile:v baseline -pix_fmt yuv420p -g 15 \
-  -c:a aac -b:a 32k -movflags +faststart build/test-media/fixture.mp4
-./gradlew --no-daemon :app:connectedDebugAndroidTest 2>&1 | tee build/device.log
+
+# Compilar antes de ligar o emulador reduz a disputa por memória e CPU no CI.
+if [[ "${1:-}" != --run-only ]]; then
+  mkdir -p build/test-media
+  ffmpeg -v error -y -f lavfi -i color=c=gray:s=160x120:r=15 -f lavfi -i sine=frequency=300 \
+    -t 25 -c:v libx264 -preset ultrafast -profile:v baseline -pix_fmt yuv420p -g 15 \
+    -c:a aac -b:a 32k -movflags +faststart build/test-media/fixture.mp4
+  ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+fi
+if [[ "${1:-}" == --build-only ]]; then exit 0; fi
+
+adb install -t -r app/build/outputs/apk/debug/app-debug.apk
+adb install -t -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w com.primeon.stream.debug.test/androidx.test.runner.AndroidJUnitRunner \
+  2>&1 | tee build/device.log
+# O ADB pode devolver zero mesmo se um teste falhar ou o processo encerrar.
+grep -Eq '^OK \([1-9][0-9]* tests?\)' build/device.log
