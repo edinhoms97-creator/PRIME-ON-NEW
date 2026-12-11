@@ -136,7 +136,7 @@ addEventListener('keydown', (e) => {
   const t = document.activeElement;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
   if (!store.catalog || isPlayerOpen() || isSearchOpen()) return;
-  if (e.key.toLowerCase() === 'i' && t?.matches('.ch-card')) {
+  if ((e.key.toLowerCase() === 'i' || e.key === 'Info') && t?.matches('.ch-card')) {
     e.preventDefault();
     router.go(`detalhe/live/${t.dataset.key.slice(5)}`);
     return;

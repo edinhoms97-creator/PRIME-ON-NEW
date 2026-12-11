@@ -346,7 +346,7 @@ class Player {
     e.preventDefault();
     this.wake();
     const active = document.activeElement;
-    if (k === 'Escape' || k === 'Backspace') return this.close();
+    if (k === 'Escape' || k === 'Backspace' || k === 'MediaStop') return this.close();
     if (k === 'Tab' || k === 'ContextMenu') return this.moveFocus(e.shiftKey ? -1 : 1);
     if (k === 'Enter' && active?.tagName === 'BUTTON' && this.root.contains(active)) return active.click();
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
@@ -362,6 +362,7 @@ class Player {
     }
     if (k === ' ' || k === 'Enter' || k.toLowerCase() === 'k' || k === 'MediaPlayPause') return this.toggle();
     if (this.failed) return;
+    if ((k === 'MediaPlay' && !this.playing) || (k === 'MediaPause' && this.playing)) return this.toggle();
     if (k === 'MediaTrackPrevious' || k === 'MediaRewind') this.skip(-1);
     if (k === 'MediaTrackNext' || k === 'MediaFastForward') this.skip(1);
     if (k.toLowerCase() === 'a') this.aspect();

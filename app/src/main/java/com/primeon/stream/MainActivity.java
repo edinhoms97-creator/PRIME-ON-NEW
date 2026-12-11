@@ -1,0 +1,162 @@
+package com.primeon.stream;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.View;
+import android.webkit.ConsoleMessage;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.widget.FrameLayout;
+
+/** Interface local do PRIME ON e superfícies de reprodução para TV e celular. */
+public final class MainActivity extends Activity {
+    private WebView web;
+    private NativePlayer player;
+    private SessionVault vault;
+    private boolean fullscreen = true;
+    private boolean foreground;
+    private boolean rendererLost;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        vault = new SessionVault(this);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        FrameLayout stage = new FrameLayout(this);
+        root.addView(stage, new FrameLayout.LayoutParams(-1, -1));
+        web = new WebView(this);
+        player = new NativePlayer(stage, web);
+        WebView.setWebContentsDebuggingEnabled(false);
+        web.setBackgroundColor(Color.TRANSPARENT);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccess(false);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        // Apenas imagens remotas são aceitas pelo cliente. A API e os vídeos
+        // usam respectivamente o interceptador local e o MediaPlayer nativo.
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        CookieManager.getInstance().setAcceptCookie(false);
+        web.setWebViewClient(new AppClient(getAssets(), () -> {
+            rendererLost = true;
+            player.release();
+            finish();
+        }));
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(ConsoleMessage message) {
+                return true; // URLs de mídia e credenciais não vão para o Logcat
+            }
+        });
+        web.addJavascriptInterface(new Bridge(), "PrimeNative");
+        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
+        applySystemBars(true);
+        web.loadUrl(AppClient.START);
+        web.requestFocus();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applySystemBars(boolean value) {
+        fullscreen = value;
+        getWindow().getDecorView().setSystemUiVisibility(value ?
+                View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                : View.SYSTEM_UI_FLAG_VISIBLE);
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) applySystemBars(fullscreen);
+    }
+
+    @Override public void onBackPressed() {
+        if (rendererLost || web == null) { finish(); return; }
+        web.evaluateJavascript("!!(window.primeBack && window.primeBack())", handled -> {
+            if (!"true".equals(handled)) finish();
+        });
+    }
+
+    @Override public boolean onKeyDown(int code, KeyEvent event) {
+        String key;
+        switch (code) {
+            case KeyEvent.KEYCODE_CHANNEL_UP: key = "ChannelUp"; break;
+            case KeyEvent.KEYCODE_CHANNEL_DOWN: key = "ChannelDown"; break;
+            case KeyEvent.KEYCODE_MEDIA_NEXT: key = "MediaTrackNext"; break;
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS: key = "MediaTrackPrevious"; break;
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: key = "MediaFastForward"; break;
+            case KeyEvent.KEYCODE_MEDIA_REWIND: key = "MediaRewind"; break;
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: key = "MediaPlayPause"; break;
+            case KeyEvent.KEYCODE_MEDIA_PLAY: key = "MediaPlay"; break;
+            case KeyEvent.KEYCODE_MEDIA_PAUSE: key = "MediaPause"; break;
+            case KeyEvent.KEYCODE_MEDIA_STOP: key = "MediaStop"; break;
+            case KeyEvent.KEYCODE_INFO: key = "Info"; break;
+            case KeyEvent.KEYCODE_MENU: key = "ContextMenu"; break;
+            default: return super.onKeyDown(code, event);
+        }
+        if (foreground && !rendererLost) {
+            web.evaluateJavascript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'" + key
+                    + "',bubbles:true,cancelable:true}))", null);
+        }
+        return true;
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+        if (!rendererLost) web.onResume();
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        // Mesmo se o JS estiver ocupado/encerrado, o áudio para de imediato.
+        player.release();
+        if (!rendererLost) {
+            web.evaluateJavascript("window.primeSuspend && window.primeSuspend()", null);
+            web.onPause();
+        }
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        player.release();
+        if (!rendererLost) {
+            web.stopLoading();
+            web.removeJavascriptInterface("PrimeNative");
+        }
+        ((FrameLayout) web.getParent()).removeView(web);
+        web.destroy();
+        web = null;
+        super.onDestroy();
+    }
+
+    /** A ponte não navega, não abre arquivos e não fornece HTTP arbitrário ao JS. */
+    public final class Bridge {
+        @JavascriptInterface public int apiVersion() { return 2; }
+        @JavascriptInterface public String readSession() { return vault.read(); }
+        @JavascriptInterface public boolean writeSession(String value) { return vault.write(value); }
+
+        private void post(Runnable action) {
+            runOnUiThread(() -> { if (foreground && !rendererLost && !isFinishing()) action.run(); });
+        }
+        @JavascriptInterface public void mediaStart(int id, String url, double pos, boolean live, double volume, boolean cover) {
+            post(() -> player.start(id, url, pos, live, volume, cover));
+        }
+        @JavascriptInterface public void mediaPlay(int id, boolean on) { post(() -> player.play(id, on)); }
+        @JavascriptInterface public void mediaSeek(int id, double seconds) { post(() -> player.seek(id, seconds)); }
+        @JavascriptInterface public void mediaVolume(int id, double level) { post(() -> player.volume(id, level)); }
+        @JavascriptInterface public void mediaCover(int id, boolean cover) { post(() -> player.cover(id, cover)); }
+        @JavascriptInterface public void mediaStop(int id) { post(() -> player.stop(id)); }
+        @JavascriptInterface public void setFullscreen(boolean value) { post(() -> applySystemBars(value)); }
+    }
+}

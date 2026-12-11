@@ -1,0 +1,146 @@
+package com.primeon.stream;
+
+import android.content.res.AssetManager;
+import android.net.Uri;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
+import java.net.URI;
+import java.util.HashMap;
+import java.util.Map;
+
+/** Origem virtual local. Não há file://, servidor TCP ou proxy web público. */
+final class AppClient extends WebViewClient {
+    private static final String DOMAIN = "appassets.androidplatform.net";
+    static final String START = "https://" + DOMAIN + "/index.html";
+    static final String USER_AGENT = "PRIME-ON/1.1 (Android)";
+    private final AssetManager assets;
+    private final Runnable rendererLost;
+
+    AppClient(AssetManager assets, Runnable rendererLost) {
+        this.assets = assets;
+        this.rendererLost = rendererLost;
+    }
+
+    private static boolean local(Uri uri) {
+        return "https".equals(uri.getScheme()) && DOMAIN.equals(uri.getEncodedAuthority());
+    }
+
+    @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+        Uri uri = request.getUrl();
+        return !local(uri) || !"/index.html".equals(uri.getPath());
+    }
+
+    @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+        rendererLost.run();
+        return true;
+    }
+
+    private static String header(WebResourceRequest request, String name) {
+        for (Map.Entry<String, String> h : request.getRequestHeaders().entrySet()) {
+            if (name.equalsIgnoreCase(h.getKey())) return h.getValue();
+        }
+        return "";
+    }
+
+    @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+        Uri uri = request.getUrl();
+        if (!"GET".equals(request.getMethod())) return failure(405);
+        if (!local(uri)) {
+            // Apenas capas/logos podem vir de outro domínio; nunca páginas ou scripts.
+            boolean image = "image".equals(header(request, "Sec-Fetch-Dest")) || header(request, "Accept").contains("image/");
+            boolean http = "https".equals(uri.getScheme()) || "http".equals(uri.getScheme());
+            return !request.isForMainFrame() && http && image ? null : failure(403);
+        }
+        String path = uri.getPath();
+        if (path == null || path.contains("..") || path.contains("\\")) return failure(400);
+        if (request.isForMainFrame() && !"/index.html".equals(path)) return failure(403);
+        if ("/xtream-api".equals(path)) return panel(header(request, "X-Prime-Endpoint"));
+        String mime = mime(path);
+        if (mime == null) return failure(404);
+        try {
+            return new WebResourceResponse(mime, mime.startsWith("text/") ? "UTF-8" : null, assets.open("www" + path));
+        } catch (IOException missing) {
+            return failure(404);
+        }
+    }
+
+    private static String mime(String path) {
+        if (path.equals("/index.html")) return "text/html";
+        if (path.endsWith(".css")) return "text/css";
+        if (path.endsWith(".js")) return "text/javascript";
+        if (path.endsWith(".woff2")) return "font/woff2";
+        if (path.endsWith(".jpg")) return "image/jpeg";
+        if (path.endsWith(".png")) return "image/png";
+        return null;
+    }
+
+    private static WebResourceResponse failure(int status) {
+        return new WebResourceResponse("application/json", "UTF-8", status, "Request failed",
+                headers(), new ByteArrayInputStream(new byte[0]));
+    }
+
+    private static Map<String, String> headers() {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Cache-Control", "no-store");
+        headers.put("X-Content-Type-Options", "nosniff");
+        return headers;
+    }
+
+    static URI http(String value) {
+        if (value == null || value.length() > 16384) return null;
+        try {
+            URI uri = URI.create(value);
+            if (!("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))
+                    || uri.getHost() == null || uri.getRawUserInfo() != null || uri.getFragment() != null
+                    || uri.getHost().equalsIgnoreCase(DOMAIN)) return null;
+            return uri;
+        } catch (IllegalArgumentException invalid) { return null; }
+    }
+
+    // WebView chama shouldInterceptRequest fora da UI. Entregar o corpo como
+    // stream evita uma cópia extra (e um evaluateJavascript gigante) por playlist.
+    private static WebResourceResponse panel(String endpoint) {
+        URI target = http(endpoint);
+        if (target == null || !target.getRawPath().endsWith("/player_api.php") || target.getRawQuery() == null) {
+            return failure(400);
+        }
+        HttpURLConnection connection = null;
+        boolean streaming = false;
+        try {
+            connection = (HttpURLConnection) target.toURL().openConnection();
+            connection.setConnectTimeout(9000);
+            connection.setReadTimeout(18000);
+            connection.setUseCaches(false);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("User-Agent", USER_AGENT);
+            connection.setRequestProperty("Accept", "application/json,text/plain,*/*");
+            int status = connection.getResponseCode();
+            // Não encaminhar as credenciais para outro host via redirecionamento.
+            if (status < 200 || status >= 300) return failure(status >= 400 && status <= 599 ? status : 400);
+            final HttpURLConnection source = connection;
+            InputStream body = new FilterInputStream(source.getInputStream()) {
+                @Override public void close() throws IOException {
+                    try { super.close(); } finally { source.disconnect(); }
+                }
+            };
+            streaming = true;
+            return new WebResourceResponse("application/json", "UTF-8", 200, "OK", headers(), body);
+        } catch (SocketTimeoutException timeout) {
+            return failure(504);
+        } catch (IOException | RuntimeException error) {
+            return failure(502);
+        } finally {
+            if (!streaming && connection != null) connection.disconnect();
+        }
+    }
+}
