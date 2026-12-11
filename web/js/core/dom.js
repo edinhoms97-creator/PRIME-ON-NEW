@@ -40,29 +40,12 @@ function append(node, children) {
   return node;
 }
 
-function frag(...children) {
-  const f = document.createDocumentFragment();
-  append(f, children);
-  return f;
-}
-
 export const qs = (sel, root = document) => root.querySelector(sel);
-const qsa = (sel, root = document) => [...root.querySelectorAll(sel)];
 export const clear = (node) => { while (node.firstChild) node.removeChild(node.firstChild); return node; };
-const on = (target, type, fn, opts) => target.addEventListener(type, fn, opts);
 
 export function debounce(fn, ms = 220) {
   let t;
   return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
-}
-
-function throttle(fn, ms = 100) {
-  let last = 0, t;
-  return (...args) => {
-    const now = Date.now();
-    if (now - last >= ms) { last = now; fn(...args); }
-    else { clearTimeout(t); t = setTimeout(() => fn(...args), ms - (now - last)); }
-  };
 }
 
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -85,6 +68,7 @@ const PATHS = {
   lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"/>',
   volume: '<path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/>',
   mute: '<path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4z"/><path d="m16 10 4 4M20 10l-4 4"/>',
+  aspect: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h10v6H7z"/>',
   full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   exitFull: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
   back: '<path d="M20 12H5M11 5 4.5 12 11 19"/>',
@@ -104,10 +88,4 @@ export function icon(name, cls = '') {
   const p = PATHS[name] || '';
   const dark = name === 'play' || name === 'pause' || name === 'skipBack' || name === 'skipFwd';
   return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${dark ? ' data-fill="1"' : ''}>${p}</svg>`;
-}
-
-function iconEl(name, cls) {
-  const t = document.createElement('template');
-  t.innerHTML = icon(name, cls).trim();
-  return t.content.firstChild;
 }

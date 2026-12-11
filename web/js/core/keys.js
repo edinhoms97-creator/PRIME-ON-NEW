@@ -70,11 +70,6 @@ function focusEl(node, { scroll = true } = {}) {
   }
 }
 
-function focusFirst(root) {
-  const list = candidates(root);
-  if (list.length) focusEl(list[0], { scroll: false });
-}
-
 export function initKeyboard({ onEscape, onEnter } = {}) {
   addEventListener('keydown', (e) => {
     if (e.defaultPrevented) return;

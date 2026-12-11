@@ -9,6 +9,9 @@ for (const path of ['assets', 'css', 'index.html']) {
 }
 await cp('node_modules/hls.js/dist/hls.light.min.js', `${root}/vendor/hls.light.min.js`);
 await cp('node_modules/hls.js/LICENSE', `${root}/vendor/hls.LICENSE.txt`);
+await cp('node_modules/mpegts.js/dist/mpegts.js', `${root}/vendor/mpegts.js`);
+await cp('node_modules/mpegts.js/dist/mpegts.js.LICENSE.txt', `${root}/vendor/mpegts.js.LICENSE.txt`);
+await cp('node_modules/mpegts.js/LICENSE', `${root}/vendor/mpegts.LICENSE.txt`);
 
 const config = {
   entryPoints: ['web/js/main.js'],

@@ -1,376 +1,406 @@
-import { h, icon, clamp } from '../core/dom.js';
+import { h, icon, clamp, clear } from '../core/dom.js';
 import { store } from '../core/store.js';
-import { toast } from './toast.js';
+import { createMedia } from './media.js';
 
-/**
- * player.js — player 16:9.
- *
- * Reproduz streams reais (HLS/mp4) quando existe URL e, no modo demonstração,
- * um "sinal" simulado com a mesma interface de controle — assim play/pause,
- * progresso, zapping e tela cheia podem ser testados sem credenciais.
- */
+let player = null;
+const errors = {
+  network: 'O stream não respondeu. Verifique a conexão e, no navegador, as permissões de CORS.',
+  timeout: 'O stream demorou demais para iniciar ou voltar a transmitir.',
+  decode: 'Este aparelho não conseguiu decodificar o áudio ou o vídeo.',
+  format: 'Formato não suportado ou stream indisponível. Confira a fonte e a conexão.',
+  stream: 'A transmissão foi interrompida. Verifique a conexão com o provedor.',
+};
 
-let player = null;   // instância única
-let hlsLib = null;
-
-function fmt(sec) {
-  if (!Number.isFinite(sec) || sec < 0) sec = 0;
-  const h = Math.floor(sec / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  const s = Math.floor(sec % 60);
-  return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+function fmt(value) {
+  const seconds = Math.max(0, Math.floor(value || 0));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  return `${hours ? `${hours}:` : ''}${String(minutes).padStart(hours ? 2 : 1, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-function parseDuration(text = '') {
-  const m = String(text).match(/(\d+)\s*h\s*(\d+)?/i);
-  if (m) return (Number(m[1]) * 60 + Number(m[2] || 0)) * 60;
-  const mm = String(text).match(/(\d+)\s*min/i);
-  if (mm) return Number(mm[1]) * 60;
-  return 0;
-}
-
-async function ensureHls() {
-  if (hlsLib) return hlsLib;
-  if (window.Hls) { hlsLib = window.Hls; return hlsLib; }
-  await new Promise((resolve) => {
-    const s = document.createElement('script');
-    s.src = './vendor/hls.light.min.js';
-    s.onload = resolve; s.onerror = resolve;
-    document.head.appendChild(s);
-  });
-  hlsLib = window.Hls || null;
-  return hlsLib;
+function control(title, image, action, cls = '') {
+  return h('button', { class: `pbtn ${cls}`, title, 'aria-label': title, onClick: action, html: icon(image) });
 }
 
 class Player {
   constructor(opts) {
-    this.opts = opts;
-    this.kind = opts.kind;
-    this.item = opts.item;
+    this.live = opts.kind === 'live';
     this.list = opts.list || [];
-    this.demo = !opts.url;
-    this.isLive = this.kind === 'live';
-    this.playing = true;
+    this.channelOptions = opts.channelOptions;
+    this.index = this.list.findIndex(c => c.id === opts.item.id);
+    this.previousFocus = document.activeElement;
+    this.native = !!globalThis.PrimeNative?.mediaStart;
+    this.full = this.native;
+    this.cover = false;
+    this.volume = 1;
     this.muted = false;
-    this.duration = this.isLive ? 0 : (parseDuration(opts.duration) || 3600);
-    this.current = opts.startAt || 0;
-    this.idleTimer = null;
-    this.tick = null;
-    this.render();
-    this.start();
+    this.sequence = 0;
+    this.render(opts.demo);
+    this.select(opts);
   }
 
-  /* -------------------------------------------------------------- DOM --- */
-  render() {
-    const o = this.opts;
-    const root = h('div', { class: 'player', role: 'dialog', 'aria-label': `Reprodutor — ${o.title}` });
-
-    const video = h('video', { playsinline: '', preload: 'auto', crossorigin: 'anonymous' });
-    video.style.display = this.demo ? 'none' : 'block';
-    this.video = video;
-
-    const signal = h('div', { class: 'player-signal' },
-      o.backdrop ? h('div', { class: 'signal-bg', style: { backgroundImage: `url("${o.backdrop}")` } }) : null,
-      h('div', { class: 'signal-inner' },
-        o.logo ? h('img', { class: 'signal-logo', src: o.logo, alt: '' }) : null,
-        h('div', { class: 'signal-name' }, o.title),
-        h('div', { class: 'signal-tag' }, h('i'), o.kind === 'live' ? 'Transmissão ao vivo' : 'Reprodução simulada')),
-      h('div', { class: 'signal-clock' }, 'PRIME ON • DEMO'));
-    signal.style.display = this.demo ? 'grid' : 'none';
-    this.signal = signal;
-
-    const seekFill = h('i', { class: 'seek-fill', style: { width: '0%' } });
-    const seekBuf = h('i', { class: 'seek-buffer', style: { width: '0%' } });
-    const knob = h('i', { class: 'seek-knob', style: { left: '0%' } });
-    const seek = h('div', { class: 'seek', role: 'slider', 'aria-label': 'Progresso' }, seekBuf, seekFill, knob);
-    this.seek = seek; this.seekFill = seekFill; this.knob = knob;
-
-    this.timeNow = h('span', {}, '0:00');
-    this.timeTotal = h('span', {}, this.isLive ? 'AO VIVO' : fmt(this.duration));
-    this.timeNowFoot = h('span', {}, '0:00');
-    this.timeTotalFoot = h('span', {}, fmt(this.duration));
-
-    const btnPlay = h('button', { class: 'pbtn is-main', title: 'Play/Pause (espaço)', onClick: () => this.toggle() }, { html: icon('pause') });
-    this.btnPlay = btnPlay;
-
-    const ctrl = h('div', { class: 'player-controls' },
-      h('button', { class: 'pbtn', title: 'Voltar 10s', onClick: () => this.seekBy(-10) }, { html: icon('skipBack') }),
-      btnPlay,
-      h('button', { class: 'pbtn', title: 'Avançar 10s', onClick: () => this.seekBy(10) }, { html: icon('skipFwd') }),
-      this.isLive ? null : this.timeNow,
-      this.isLive ? null : h('span', { style: { color: 'rgba(255,255,255,.35)' } }, '/'),
-      this.isLive ? null : this.timeTotal,
+  render(demo) {
+    this.root = h('div', { class: 'player', role: 'dialog', 'aria-modal': 'true', tabindex: '-1' });
+    this.frame = h('div', { class: 'player-frame' });
+    this.title = h('div', { class: 'player-title truncate' });
+    this.subtitle = h('div', { class: 'player-sub' });
+    this.notice = h('div', { class: 'player-notice', role: 'status' });
+    this.zapList = h('div', { class: 'zap-list', 'aria-hidden': 'true' });
+    this.spinner = h('div', { class: 'spinner player-loading hidden', 'aria-label': 'Carregando stream' });
+    this.btnPlay = control('Reproduzir ou pausar', 'pause', () => this.toggle(), 'is-main');
+    this.btnMute = control('Mudo (M)', 'volume', () => this.toggleMute());
+    this.btnAspect = control('Alternar aspecto (A)', 'aspect', () => this.aspect());
+    this.btnFull = control('Tela cheia (F)', this.full ? 'exitFull' : 'full', () => this.fullscreen());
+    this.vol = h('input', {
+      type: 'range', min: '0', max: '1', step: '0.05', value: '1', 'aria-label': 'Volume',
+      onInput: e => this.setVolume(Number(e.target.value)),
+    });
+    this.timeNow = h('span');
+    this.timeTotal = h('span');
+    this.timeNowFoot = h('span');
+    this.timeTotalFoot = h('span');
+    this.fill = h('i', { class: 'seek-fill' });
+    this.buffer = h('i', { class: 'seek-buffer' });
+    this.knob = h('i', { class: 'seek-knob' });
+    this.seek = h('input', {
+      class: 'seek-input', type: 'range', min: '0', max: '0', step: '0.1', value: '0', 'aria-label': 'Progresso',
+      onInput: e => { this.scrubbing = true; this.paintTime(Number(e.target.value)); },
+      onChange: e => { this.scrubbing = false; this.seekTo(Number(e.target.value)); },
+      onPointercancel: () => { this.scrubbing = false; this.paintTime(); },
+    });
+    const top = h('div', { class: 'player-top' },
+      h('div', { class: 'player-info' },
+        h('div', { class: 'player-kicker' },
+          this.live ? h('span', { class: 'badge badge-live' }, h('i', { class: 'pulse' }), 'AO VIVO') : null,
+          demo ? h('span', { class: 'badge' }, 'DEMO') : null),
+        this.title, this.subtitle),
+      h('div', { class: 'player-top-actions' }, control('Fechar (Esc)', 'close', () => this.close())));
+    const controls = h('div', { class: 'player-controls' },
+      control(this.live ? 'Canal anterior' : 'Voltar 10s', 'skipBack', () => this.skip(-1)),
+      this.btnPlay,
+      control(this.live ? 'Próximo canal' : 'Avançar 10s', 'skipFwd', () => this.skip(1)),
+      this.live ? null : h('span', { class: 'player-times' }, this.timeNow, ' / ', this.timeTotal),
       h('div', { class: 'spacer' }),
-      this.isLive && this.list.length ? h('button', { class: 'pbtn', title: 'Trocar canal (↑ ↓)', onClick: () => this.zap(1), style: { width: 'auto', borderRadius: '2rem', padding: '0 .9rem' } }, h('span', { class: 'lbl', style: { whiteSpace: 'nowrap' } }, 'CANAL ▾')) : null,
-      h('div', { class: 'vol' },
-        h('button', { class: 'pbtn', title: 'Mudo (M)', onClick: () => this.toggleMute() }, { html: icon('volume') }),
-        h('input', { type: 'range', min: '0', max: '1', step: '0.05', value: '1', onInput: (e) => this.setVolume(e.target.value) })),
-      h('button', { class: 'pbtn', title: 'Tela cheia (F)', onClick: () => this.fullscreen() }, { html: icon('full') }));
-
-    const zap = h('div', { class: 'zap-list' },
-      this.list.slice(0, 6).map((it, i) => h('div', { class: `zap-item ${i === 0 ? 'is-active' : ''}` },
-        h('b', {}, String(it.num || i + 1).padStart(3, '0')), h('span', { class: 'truncate' }, it.name || it.title))));
-    this.zapList = zap;
-
-    const hud = h('div', { class: 'player-hud' },
-      h('div', { class: 'player-top' },
-        h('div', { class: 'player-info' },
-          h('div', { class: 'player-kicker' },
-            this.isLive ? h('span', { class: 'badge badge-live' }, h('i', { class: 'pulse' }), 'AO VIVO') : null,
-            this.demo ? h('span', { class: 'badge' }, 'DEMO') : null),
-          h('div', { class: 'player-title' }, o.title),
-          h('div', { class: 'player-sub' }, o.subtitle || '')),
-        h('div', { class: 'player-top-actions' },
-          h('button', { class: 'pbtn', title: 'Fechar (Esc)', onClick: () => this.close() }, { html: icon('close') }))),
-      h('div', { class: 'player-bottom' },
-        this.isLive ? null : seek,
-        this.isLive ? null : h('div', { class: 'seek-times' }, this.timeNowFoot, this.timeTotalFoot),
-        ctrl));
-
-    const errBox = h('div', { class: 'player-error hidden' },
+      this.live && this.list.length > 1 ? h('button', {
+        class: 'pbtn channel-button', title: 'Trocar canal (↑ ↓)', onClick: () => this.zap(1),
+      }, h('span', { class: 'lbl' }, 'CANAL ▾')) : null,
+      h('div', { class: 'vol' }, this.btnMute, this.vol), this.btnAspect, this.btnFull);
+    const bottom = h('div', { class: 'player-bottom' },
+      this.live ? null : h('div', { class: 'seek' }, this.buffer, this.fill, this.knob, this.seek),
+      this.live ? null : h('div', { class: 'seek-times' }, this.timeNowFoot, this.timeTotalFoot), controls);
+    this.hud = h('div', { class: 'player-hud' }, top, bottom);
+    this.errorText = h('p', { class: 'err-text' });
+    this.retry = h('button', { class: 'btn btn-primary btn-sm', onClick: () => this.start() }, 'Tentar novamente');
+    this.errBox = h('div', { class: 'player-error hidden', role: 'alert' },
       h('div', { class: 'state' },
         h('div', { class: 'state-ico', html: icon('wifiOff') }),
-        h('h3', {}, 'Não foi possível reproduzir'),
-        h('p', { class: 'err-text' }, 'O stream não respondeu. Verifique a conexão e a URL do provedor.'),
-        h('div', { class: 'err-code' }, 'ERRO DE REPRODUÇÃO'),
-        h('button', { class: 'btn btn-primary btn-sm', onClick: () => this.retry() }, 'Tentar novamente')));
-    this.errBox = errBox;
-
-    root.append(video, signal, hud, zap, errBox);
-    this.root = root;
-    document.getElementById('overlays').appendChild(root);
-
-    /* interações */
-    seek.addEventListener('pointerdown', (e) => this.startSeek(e));
-    root.addEventListener('pointermove', () => this.wake());
-    root.addEventListener('click', (e) => {
-      if (e.target === root || e.target === video || e.target === signal) this.toggle();
+        h('h3', {}, 'Não foi possível reproduzir'), this.errorText,
+        h('div', { class: 'row gap-sm' }, this.retry,
+          this.live && this.list.length > 1 ? h('button', { class: 'btn btn-ghost btn-sm', onClick: () => this.zap(1) }, 'Próximo canal') : null,
+          h('button', { class: 'btn btn-ghost btn-sm', onClick: () => this.close() }, 'Voltar'))));
+    this.root.append(this.frame, this.spinner, this.hud, this.zapList, this.notice, this.errBox);
+    document.getElementById('screen').setAttribute('inert', '');
+    document.documentElement.classList.add('player-open');
+    document.documentElement.classList.toggle('native-player', this.native && !demo);
+    document.getElementById('overlays').appendChild(this.root);
+    this.root.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') this.wake(); });
+    this.root.addEventListener('click', e => {
+      if (!this.failed && e.composedPath().includes(this.frame)) {
+        if (!this.root.classList.contains('is-idle')) this.toggle();
+      }
+      this.wake();
     });
-    this.onKey = (e) => this.key(e);
+    this.onKey = e => this.key(e);
+    this.onFullscreen = () => {
+      this.full = document.fullscreenElement === this.root;
+      this.btnFull.innerHTML = icon(this.full ? 'exitFull' : 'full');
+    };
     document.addEventListener('keydown', this.onKey, true);
-    this.onFsChange = () => {
-      const b = root.querySelector('[title^="Tela cheia"], [title^="Sair"]');
-      if (b) b.innerHTML = icon(document.fullscreenElement ? 'exitFull' : 'full');
-    };
-    document.addEventListener('fullscreenchange', this.onFsChange);
+    document.addEventListener('fullscreenchange', this.onFullscreen);
   }
 
-  /* ---------------------------------------------------------- playback --- */
-  async start() {
-    if (this.demo) {
-      this.tick = setInterval(() => {
-        if (!this.playing) return;
-        this.current = this.isLive ? (this.current + 1) % 86400 : Math.min(this.duration, this.current + 1);
-        this.paint();
-      }, 1000);
-      this.scheduleIdle();
-      this.paint();
-      return;
-    }
-
-    const url = this.opts.url;
-    const isHls = /\.m3u8($|\?)/i.test(url);
-    this.video.addEventListener('timeupdate', () => {
-      if (!this.isLive) { this.current = this.video.currentTime; this.paint(); }
-    });
-    this.video.addEventListener('loadedmetadata', () => {
-      if (!this.isLive && Number.isFinite(this.video.duration)) {
-        this.duration = this.video.duration; this.paint();
-      }
-    });
-    this.video.addEventListener('waiting', () => this.root.querySelector('.player-kicker')?.classList.add('is-buffering'));
-    this.video.addEventListener('error', () => this.fail());
-    this.video.addEventListener('play', () => { this.playing = true; this.paint(); });
-
-    if (isHls && !this.video.canPlayType('application/vnd.apple.mpegurl')) {
-      const Hls = await ensureHls();
-      if (Hls?.isSupported?.()) {
-        this.hls = new Hls({ lowLatencyMode: true, enableWorker: true, backBufferLength: 30 });
-        this.hls.loadSource(url);
-        this.hls.attachMedia(this.video);
-        this.hls.on(Hls.Events.ERROR, (_evt, data) => {
-          if (data?.fatal) {
-            if (data.type === Hls.ErrorTypes.NETWORK_ERROR) this.hls.startLoad();
-            else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) this.hls.recoverMediaError();
-            else this.fail(data?.details || 'HLS');
-          }
-        });
-      } else {
-        this.video.src = url;
-      }
-    } else {
-      this.video.src = url;
-    }
-
-    try {
-      await this.video.play();
-      this.playing = true;
-    } catch {
-      this.playing = false;
-      this.paint();
-    }
-    this.scheduleIdle();
-    this.paint();
-  }
-
-  fail(detail = '') {
-    this.playing = false;
-    this.errBox.classList.remove('hidden');
-    if (detail) this.errBox.querySelector('.err-code').textContent = `ERRO: ${String(detail).slice(0, 42)}`;
-    this.paint();
-  }
-
-  retry() {
-    this.errBox.classList.add('hidden');
-    if (this.hls) { try { this.hls.destroy(); } catch {} this.hls = null; }
-    if (this.tick) { clearInterval(this.tick); this.tick = null; }
+  select(opts) {
+    this.opts = opts;
+    this.saved = false;
+    this.current = opts.startAt || 0;
+    this.duration = this.buffered = 0;
+    this.lastSave = 0;
+    this.root.setAttribute('aria-label', `Reprodutor — ${opts.title}`);
+    this.title.textContent = opts.title;
+    this.subtitle.textContent = opts.subtitle || '';
     this.start();
-    toast('Tentando reconectar…', { iconName: 'retry' });
-  }
-
-  /* ------------------------------------------------------------ controle - */
-  toggle() {
-    if (this.demo) {
-      this.playing = !this.playing;
-      this.scheduleIdle();
-      this.paint();
-      return;
+    if (opts.guide) {
+      const update = async () => {
+        const epg = await opts.guide();
+        if (this.opts !== opts || this.closed) return;
+        this.subtitle.textContent = epg?.title ? `Agora: ${epg.title}` : 'Programação ao vivo';
+      };
+      clearInterval(this.guideTimer);
+      update();
+      this.guideTimer = setInterval(update, 60000);
     }
-    if (this.video.paused) { this.video.play().catch(() => this.fail('play()')); this.playing = true; }
-    else { this.video.pause(); this.playing = false; }
-    this.scheduleIdle();
-    this.paint();
   }
 
-  seekBy(delta) {
-    if (this.isLive && !this.duration) { if (this.list.length) this.zap(delta > 0 ? 1 : -1); return; }
-    const next = clamp((this.video?.currentTime ?? this.current) + delta, 0, this.duration || 0);
-    if (this.video && !this.demo) this.video.currentTime = next;
-    this.current = next;
-    this.paint();
-    this.wake();
+  start(alternate = false) {
+    this.release();
+    const sequence = this.sequence;
+    this.alternate = alternate;
+    this.failed = this.ended = this.scrubbing = false;
+    this.hud.classList.remove('hidden');
+    this.errBox.classList.add('hidden');
+    this.root.focus({ preventScroll: true });
+    this.setPlaying(true);
+    this.paintTime();
+    this.waiting(true);
+    const url = alternate ? this.opts.alternateUrl : this.opts.url;
+    if (!url && !this.opts.demo) return this.fail('stream');
+    try {
+      this.media = createMedia(this.frame, {
+        ...this.opts, url, startAt: this.current, volume: this.volume, muted: this.muted, cover: this.cover,
+      }, event => {
+        if (sequence === this.sequence && !this.closed) this.onMedia(event);
+      });
+      this.media.start();
+    } catch { this.fail('stream'); }
   }
 
-  setVolume(v) {
-    const val = Number(v);
-    if (this.video) this.video.volume = val;
-    this.muted = val === 0;
-    this.paint();
+  onMedia({ type, position, duration, buffered, code }) {
+    if (type === 'error') return this.fail(code);
+    if (type === 'waiting') { if (this.playing) this.waiting(true); return; }
+    if (!this.live) {
+      if (Number.isFinite(duration) && duration > 0) this.duration = duration;
+      if (Number.isFinite(position) && position >= 0 && !this.scrubbing) this.current = position;
+      if (Number.isFinite(buffered)) this.buffered = buffered;
+      if (!this.scrubbing) this.paintTime();
+    }
+    if (type === 'playing') {
+      this.waiting(false);
+      this.setPlaying(true);
+      if (!this.saved) {
+        this.saved = true;
+        store.addHistory(this.opts.history);
+      }
+    } else if (type === 'paused' || type === 'ended') {
+      if (type === 'ended' && this.live) return this.fail('stream');
+      this.ended = type === 'ended';
+      this.waiting(false);
+      this.setPlaying(false);
+      this.persist();
+      if (code === 'gesture') this.showNotice('Toque em reproduzir para começar.');
+    } else if (Date.now() - this.lastSave > 10000) this.persist();
   }
 
-  toggleMute() {
-    this.muted = !this.muted;
-    if (this.video) this.video.muted = this.muted;
-    const b = this.root.querySelector('.vol .pbtn');
-    if (b) b.innerHTML = icon(this.muted ? 'mute' : 'volume');
-    this.wake();
-  }
-
-  startSeek(e) {
-    if (this.isLive && !this.duration) return;
-    const rect = this.seek.getBoundingClientRect();
-    const apply = (clientX) => {
-      const ratio = clamp((clientX - rect.left) / rect.width, 0, 1);
-      const pos = ratio * (this.duration || 0);
-      if (this.video && !this.demo) this.video.currentTime = pos;
-      this.current = pos;
-      this.paint();
-    };
-    apply(e.clientX);
-    const move = (ev) => apply(ev.clientX);
-    const up = () => {
-      removeEventListener('pointermove', move);
-      removeEventListener('pointerup', up);
+  persist() {
+    if (!this.live && this.saved && this.duration > 0) {
       store.setProgress(this.opts.key, this.current, this.duration);
-    };
-    addEventListener('pointermove', move);
-    addEventListener('pointerup', up, { once: true });
+      this.lastSave = Date.now();
+    }
+  }
+
+  waiting(on) {
+    this.spinner.classList.toggle('hidden', !on);
+    if (!on) { clearTimeout(this.watchdog); this.watchdog = null; }
+    else if (!this.watchdog) this.watchdog = setTimeout(() => this.fail('timeout'), 20000);
+  }
+
+  fail(code) {
+    if (this.closed || this.failed) return;
+    // No máximo uma alternativa (HLS ↔ TS). Não repetir credenciais em loop.
+    if (this.live && !this.alternate && this.opts.alternateUrl) return this.start(true);
+    this.persist();
+    this.failed = true;
+    this.release();
+    this.setPlaying(false);
+    this.hud.classList.add('hidden');
+    this.errBox.classList.remove('hidden');
+    this.errorText.textContent = errors[code] || errors.stream;
+    this.retry.focus({ preventScroll: true });
+  }
+
+  release() {
+    this.sequence++;
+    this.waiting(false);
+    this.media?.destroy();
+    this.media = null;
+    clear(this.frame);
+  }
+
+  setPlaying(on) {
+    this.playing = on;
+    this.btnPlay.innerHTML = icon(on ? 'pause' : 'play');
+    this.btnPlay.setAttribute('aria-label', on ? 'Pausar' : 'Reproduzir');
     this.wake();
   }
 
-  zap(dir = 1) {
-    if (!this.list.length) return;
-    this.zapIndex = ((this.zapIndex ?? 0) + dir + this.list.length) % this.list.length;
-    const next = this.list[this.zapIndex];
+  toggle() {
+    if (this.failed) return this.start();
+    if (this.ended) this.seekTo(0);
+    this.setPlaying(!this.playing);
+    this.waiting(this.playing);
+    this.media.play(this.playing);
+  }
+
+  skip(direction) {
+    if (this.live) this.zap(direction);
+    else this.seekTo(this.current + direction * 10);
+  }
+
+  seekTo(seconds) {
+    if (this.live || !this.duration || !this.media) return;
+    this.current = clamp(seconds, 0, this.duration);
+    this.ended = false;
+    this.media.seek(this.current);
+    this.paintTime();
+    this.persist();
+    this.wake();
+  }
+
+  paintTime(seconds = this.current) {
+    if (this.live) return;
+    const percent = s => `${this.duration ? clamp(s / this.duration, 0, 1) * 100 : 0}%`;
+    this.fill.style.width = this.knob.style.left = percent(seconds);
+    this.buffer.style.width = percent(this.buffered);
+    this.timeNow.textContent = this.timeNowFoot.textContent = fmt(seconds);
+    this.timeTotal.textContent = this.timeTotalFoot.textContent = this.duration ? fmt(this.duration) : '–:––';
+    this.seek.max = this.duration;
+    this.seek.disabled = !this.duration;
+    if (!this.scrubbing) this.seek.value = seconds;
+    this.seek.setAttribute('aria-valuetext', `${fmt(seconds)} de ${fmt(this.duration)}`);
+  }
+
+  setVolume(level, muted = level === 0) {
+    this.volume = clamp(level, 0, 1);
+    this.muted = muted || this.volume === 0;
+    this.vol.value = this.muted ? 0 : this.volume;
+    this.media?.volume?.(this.volume, this.muted);
+    this.btnMute.setAttribute('aria-pressed', String(this.muted));
+    this.btnMute.innerHTML = icon(this.muted ? 'mute' : 'volume');
+    this.wake();
+  }
+
+  toggleMute() { this.setVolume(this.volume || 1, !this.muted); }
+
+  aspect() {
+    this.cover = !this.cover;
+    this.media?.aspect?.(this.cover);
+    this.root.classList.toggle('is-cover', this.cover);
+    this.btnAspect.setAttribute('aria-pressed', String(this.cover));
+    this.showNotice(this.cover ? 'Preencher tela (com corte)' : 'Ajustar à tela (sem corte)');
+  }
+
+  async fullscreen() {
+    try {
+      if (this.native) {
+        this.full = !this.full;
+        globalThis.PrimeNative.setFullscreen(this.full);
+        this.btnFull.innerHTML = icon(this.full ? 'exitFull' : 'full');
+      } else if (document.fullscreenElement) await document.exitFullscreen();
+      else await this.root.requestFullscreen();
+    } catch { this.showNotice('Tela cheia indisponível neste dispositivo.'); }
+  }
+
+  zap(delta) {
+    const length = this.list.length;
+    if (length < 2) return;
+    this.index = (this.index + delta + length) % length;
+    this.select(this.channelOptions(this.list[this.index]));
+    clear(this.zapList);
+    const first = Math.max(0, Math.min(this.index - 2, length - 6));
+    this.list.slice(first, first + 6).forEach((ch, i) => {
+      this.zapList.appendChild(h('div', { class: `zap-item ${this.index === first + i ? 'is-active' : ''}` },
+        h('b', {}, String(ch.num).padStart(3, '0')), h('span', { class: 'truncate' }, ch.name)));
+    });
     this.root.classList.add('is-zapping');
     clearTimeout(this.zapTimer);
     this.zapTimer = setTimeout(() => this.root.classList.remove('is-zapping'), 1800);
-    [...this.zapList.children].forEach((n, i) => n.classList.toggle('is-active', i === this.zapIndex));
-    toast(`Canal ${String(next.num || '').padStart(3, '0')} — ${next.name}`, { iconName: 'tv', ms: 1600 });
-    this.opts.onZap?.(next);
-    this.wake();
   }
 
-  fullscreen() {
-    if (document.fullscreenElement) document.exitFullscreen?.();
-    else this.root.requestFullscreen?.().catch(() => {});
-  }
-
-  /* --------------------------------------------------------------- HUD --- */
-  paint() {
-    const total = this.duration || 0;
-    const pct = total ? clamp((this.current / total) * 100, 0, 100) : 0;
-    if (this.seekFill) this.seekFill.style.width = `${pct}%`;
-    if (this.knob) this.knob.style.left = `${pct}%`;
-    if (this.timeNow) this.timeNow.textContent = this.isLive ? 'AO VIVO' : fmt(this.current);
-    if (this.timeTotal) this.timeTotal.textContent = this.isLive ? 'AO VIVO' : fmt(total);
-    if (this.timeNowFoot) this.timeNowFoot.textContent = fmt(this.current);
-    if (this.timeTotalFoot) this.timeTotalFoot.textContent = fmt(total);
-    if (this.btnPlay) this.btnPlay.innerHTML = icon(this.playing ? 'pause' : 'play');
+  showNotice(message) {
+    this.notice.textContent = message;
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => { this.notice.textContent = ''; }, 1800);
   }
 
   wake() {
+    if (this.closed) return;
     this.root.classList.remove('is-idle');
-    this.scheduleIdle();
+    clearTimeout(this.idleTimer);
+    if (this.playing) this.idleTimer = setTimeout(() => {
+      if (!this.playing || this.scrubbing) return;
+      this.root.focus({ preventScroll: true });
+      this.root.classList.add('is-idle');
+    }, 3200);
   }
 
-  scheduleIdle() {
-    clearTimeout(this.idleTimer);
-    if (!this.playing) { this.root.classList.remove('is-idle'); return; }
-    this.idleTimer = setTimeout(() => {
-      if (this.playing && !this.root.querySelector('.player-error:not(.hidden)')) this.root.classList.add('is-idle');
-    }, 3200);
+  moveFocus(step) {
+    const scope = this.failed ? this.errBox : this.hud;
+    const list = [...scope.querySelectorAll('button,input:not(:disabled)')].filter(n => n.offsetWidth);
+    const i = list.indexOf(document.activeElement);
+    list[(i + step + list.length) % list.length]?.focus({ preventScroll: true });
   }
 
   key(e) {
     const k = e.key;
-    if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); this.close(); return; }
-    if (k === ' ' || k === 'k') { e.preventDefault(); this.toggle(); return; }
-    if (k === 'ArrowLeft') { e.preventDefault(); this.seekBy(-10); return; }
-    if (k === 'ArrowRight') { e.preventDefault(); this.seekBy(10); return; }
-    if (k === 'ArrowUp' && this.isLive) { e.preventDefault(); this.zap(-1); return; }
-    if (k === 'ArrowDown' && this.isLive) { e.preventDefault(); this.zap(1); return; }
-    if (k === 'f' || k === 'F') { e.preventDefault(); this.fullscreen(); return; }
-    if (k === 'm' || k === 'M') { e.preventDefault(); this.toggleMute(); return; }
+    e.stopPropagation(); // não acionar a grade que está atrás do player
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    this.wake();
+    const active = document.activeElement;
+    if (k === 'Escape' || k === 'Backspace') return this.close();
+    if (k === 'Tab' || k === 'ContextMenu') return this.moveFocus(e.shiftKey ? -1 : 1);
+    if (k === 'Enter' && active?.tagName === 'BUTTON' && this.root.contains(active)) return active.click();
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      const step = k === 'ArrowRight' ? 1 : -1;
+      if (active === this.vol) return this.setVolume(this.volume + step * .05);
+      if (this.failed) return this.moveFocus(step);
+      return this.skip(step);
+    }
+    if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'ChannelUp' || k === 'ChannelDown') {
+      const step = k.endsWith('Up') ? -1 : 1;
+      if (this.live) return this.zap(step);
+      return this.moveFocus(step);
+    }
+    if (k === ' ' || k === 'Enter' || k.toLowerCase() === 'k' || k === 'MediaPlayPause') return this.toggle();
+    if (this.failed) return;
+    if (k === 'MediaTrackPrevious' || k === 'MediaRewind') this.skip(-1);
+    if (k === 'MediaTrackNext' || k === 'MediaFastForward') this.skip(1);
+    if (k.toLowerCase() === 'a') this.aspect();
+    if (k.toLowerCase() === 'm') this.toggleMute();
+    if (k.toLowerCase() === 'f') this.fullscreen();
   }
 
   close() {
-    if (this.video && !this.demo) store.setProgress(this.opts.key, this.video.currentTime, this.duration);
-    else if (!this.isLive) store.setProgress(this.opts.key, this.current, this.duration);
-    clearInterval(this.tick);
+    if (this.closed) return;
+    this.closed = true;
+    this.persist();
+    this.release();
     clearTimeout(this.idleTimer);
+    clearTimeout(this.zapTimer);
+    clearTimeout(this.noticeTimer);
+    clearInterval(this.guideTimer);
     document.removeEventListener('keydown', this.onKey, true);
-    document.removeEventListener('fullscreenchange', this.onFsChange);
-    if (this.hls) { try { this.hls.destroy(); } catch {} }
-    if (this.video) { try { this.video.pause(); this.video.removeAttribute('src'); this.video.load(); } catch {} }
-    this.root.classList.add('is-closing');
-    setTimeout(() => this.root.remove(), 180);
-    if (document.fullscreenElement) document.exitFullscreen?.();
+    document.removeEventListener('fullscreenchange', this.onFullscreen);
+    if (document.fullscreenElement === this.root) document.exitFullscreen().catch(() => {});
+    if (this.native && !this.full) globalThis.PrimeNative.setFullscreen(true);
+    document.documentElement.classList.remove('native-player', 'player-open');
+    this.root.remove();
+    document.getElementById('screen').removeAttribute('inert');
     player = null;
-    this.opts.onClose?.();
+    if (this.previousFocus?.isConnected) this.previousFocus.focus({ preventScroll: true });
+    store.emit('player:closed');
   }
 }
 
-/* ------------------------------------------------------------- fachada ---- */
 export function openPlayer(opts) {
   closePlayer();
   player = new Player(opts);
-  return player;
 }
 
-export function closePlayer() {
-  if (player) player.close();
-  player = null;
-}
-
+export function closePlayer() { player?.close(); }
 export const isPlayerOpen = () => !!player;
+
+window.primeSuspend = closePlayer;
+window.addEventListener('pagehide', closePlayer);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && player?.playing) player.toggle();
+});

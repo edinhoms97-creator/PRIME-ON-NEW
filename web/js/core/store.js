@@ -6,7 +6,7 @@ const SESSION = 'primeon.v2.session';
 function readSession() {
   try { localStorage.removeItem('primeon.v1.session'); } catch { /* modo privado */ }
   try {
-    const raw = globalThis.PrimeNative?.readSession ? PrimeNative.readSession() : sessionStorage.getItem(SESSION);
+    const raw = globalThis.PrimeNative?.readSession ? globalThis.PrimeNative.readSession() : sessionStorage.getItem(SESSION);
     const value = raw && JSON.parse(raw);
     if (value?.demo === true || (value?.url && value.username && value.password)) return value;
   } catch { /* sessão inválida: pedir novo login */ }
@@ -16,7 +16,7 @@ function readSession() {
 function saveSession(session) {
   try {
     const raw = session ? JSON.stringify(session) : '';
-    if (globalThis.PrimeNative?.writeSession) return PrimeNative.writeSession(raw);
+    if (globalThis.PrimeNative?.writeSession) return globalThis.PrimeNative.writeSession(raw);
     if (session) sessionStorage.setItem(SESSION, raw);
     else sessionStorage.removeItem(SESSION);
     return true;
