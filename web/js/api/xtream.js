@@ -1,279 +1,315 @@
-/**
- * xtream.js — camada de acesso ao Xtream Codes (player_api.php).
- *
- * Responsabilidades:
- *  - montar URLs, autenticar, listar categorias/conteúdo e montar streams;
- *  - normalizar as respostas cruas para os modelos do app;
- *  - traduzir falhas (rede, CORS, HTTP, JSON, credenciais) em erros legíveis.
- *
- * Nada aqui conhece a UI: qualquer tela consome os modelos normalizados.
- */
+/** Normalização do player_api.php. Nada de corpo, URL ou erro bruto nos diagnósticos. */
+const MESSAGES = {
+  url: 'Informe um host válido ou a URL HTTP/HTTPS do painel Xtream Codes.',
+  network: 'Não foi possível conectar. Confira a rede e o host. No navegador, verifique HTTPS e a permissão de CORS do provedor.',
+  timeout: 'O servidor demorou demais para responder. Tente novamente em instantes.',
+  http: 'O servidor respondeu com erro. Confira a URL e o status da conta.',
+  parse: 'Resposta inválida. Confira se a URL aponta para um painel Xtream Codes.',
+  auth: 'Usuário ou senha inválidos, ou conta inativa.',
+  empty: 'O servidor não retornou conteúdo. Tente atualizar mais tarde.',
+  stream: 'Dados de reprodução inválidos. Atualize a playlist.',
+  cancelled: 'Operação cancelada.',
+};
 
 export class XtreamError extends Error {
-  constructor(code, message, detail) {
+  constructor(code, message = MESSAGES[code]) {
     super(message);
     this.name = 'XtreamError';
-    this.code = code;       // network | timeout | http | parse | auth | empty
-    this.detail = detail || null;
+    this.code = code;
   }
 }
 
-const MESSAGES = {
-  network: 'Não foi possível falar com o servidor. Verifique a URL, a conexão e se o provedor libera acesso externo (CORS).',
-  timeout: 'O servidor demorou demais para responder. Tente novamente em instantes.',
-  http: 'O servidor respondeu com erro. Confira a URL e o status da sua conta.',
-  parse: 'O servidor respondeu em um formato inesperado. Confira se a URL é de um painel Xtream Codes.',
-  auth: 'Usuário ou senha inválidos, ou conta expirada.',
-  empty: 'A conta não retornou nenhum conteúdo.',
-};
+function clean(value) {
+  return typeof value === 'string' || typeof value === 'number'
+    ? String(value).replace(/\s+/g, ' ').trim() : '';
+}
+
+// O id também é usado nas rotas, nas chaves da grade e nos seletores de favoritos.
+function idOf(value) {
+  const id = clean(value);
+  return /^[\w-]+$/.test(id) ? id : '';
+}
+
+function rows(value) {
+  if (Array.isArray(value)) return value;
+  if (value && typeof value === 'object' && Object.keys(value).every(k => /^\d+$/.test(k))) {
+    return Object.values(value);
+  }
+  throw new XtreamError('parse');
+}
+
+function list(value, idKey, project) {
+  const result = new Map();
+  const source = rows(value);
+  source.forEach((row, i) => {
+    const id = idOf(row?.[idKey]);
+    if (id && !result.has(id)) result.set(id, { id, ...project(row, i) });
+  });
+  if (source.length && !result.size) throw new XtreamError('parse');
+  return [...result.values()];
+}
+
+function category(row) {
+  const ids = Array.isArray(row.category_ids) ? row.category_ids.map(idOf).filter(Boolean) : [];
+  const catId = idOf(row.category_id) || ids[0] || '';
+  return ids.length ? { catId, catIds: [...new Set([catId, ...ids])] } : { catId };
+}
+
+function extension(value, fallback = '') {
+  const ext = clean(value).toLowerCase().replace(/^\./, '');
+  return /^[a-z0-9]{1,10}$/.test(ext) ? ext : fallback;
+}
+
+function rating(row) {
+  return Number.parseFloat(clean(row.rating).replace(',', '.')) || Number(row.rating_5based) * 2 || 0;
+}
+
+// A maioria dos painéis usa segundos Unix. Alguns retornam milissegundos.
+export function epoch(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? (n < 1e12 ? n * 1000 : n) : 0;
+}
+
+function panelDate(value, offset) {
+  const str = clean(value).replace(' ', 'T');
+  if (!str) return 0;
+  const absolute = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(str);
+  const ms = Date.parse(absolute ? str : `${str}Z`);
+  return Number.isFinite(ms) ? ms - (absolute ? 0 : offset) : 0;
+}
+
+function epgText(raw) {
+  const value = clean(raw);
+  if (value.length < 4 || !/^[\w+/]+={0,2}$/.test(value)) return value;
+  try {
+    const bytes = Uint8Array.from(atob(value), c => c.charCodeAt(0));
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return /[\x00-\x08\x0e-\x1f\x7f]/.test(text) ? value : clean(text);
+  } catch { return value; } // título em texto, não base64
+}
+
+export function nowPlaying(entries, now = Date.now()) {
+  const current = entries.find(e => (!e.start || e.start <= now) && (!e.end || e.end > now));
+  if (!current) return null;
+  const { start, end } = current;
+  const progress = start && end > start ? (now - start) / (end - start) : 0;
+  return { ...current, progress };
+}
 
 export class XtreamClient {
-  constructor({ url, username, password, timeout = 15000 } = {}) {
+  constructor({ url, username, password, timeout = 20000 } = {}) {
     this.base = XtreamClient.normalizeUrl(url);
-    this.username = (username || '').trim();
-    this.password = password || '';
+    this.username = String(username || '').trim();
+    this.password = String(password || '');
+    if (!this.username || !this.password || [this.username, this.password].some(part => /^\.{1,2}$/.test(part))) {
+      throw new XtreamError('auth');
+    }
     this.timeout = timeout;
+    this.offset = 0;
+    this.active = new Set();
   }
 
-  static normalizeUrl(url = '') {
-    let u = String(url).trim().replace(/\/+$/, '');
-    if (!u) return '';
-    if (!/^https?:\/\//i.test(u)) u = `http://${u}`;
-    return u.replace(/\/player_api\.php.*$/i, '');
+  static normalizeUrl(value = '') {
+    const raw = String(value).trim();
+    try {
+      if (!raw || /[\\\s]/.test(raw) || raw.startsWith('/')) throw new Error();
+      const url = new URL(raw.includes('://') ? raw : `https://${raw}`);
+      if (!/^https?:$/.test(url.protocol) || !url.hostname || url.username || url.password) throw new Error();
+      const path = url.pathname.replace(/\/+$/, '').replace(/\/(?:player_api|get)\.php$/i, '');
+      return url.origin + path.replace(/\/+$/, '');
+    } catch { throw new XtreamError('url'); }
   }
 
   get credentials() { return { url: this.base, username: this.username, password: this.password }; }
 
-  buildUrl(action, extra = {}) {
-    const params = new URLSearchParams({
-      username: this.username,
-      password: this.password,
-      ...(action ? { action } : {}),
-      ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined && v !== null)),
-    });
-    return `${this.base}/player_api.php?${params.toString()}`;
+  buildUrl(action, extra) {
+    const params = new URLSearchParams({ username: this.username, password: this.password });
+    if (action) params.set('action', action);
+    for (const [name, value] of Object.entries(extra || {})) {
+      if (value != null) params.set(name, value);
+    }
+    return `${this.base}/player_api.php?${params}`;
   }
 
-  async request(action, extra = {}) {
-    const url = this.buildUrl(action, extra);
+  cancel() {
+    for (const controller of this.active) controller.abort();
+  }
 
-    // No APK, a ponte nativa faz a chamada: sem CORS e com user-agent próprio.
-    const bridge = globalThis.PrimeNative;
-    if (bridge && typeof bridge.httpGet === 'function') {
-      let raw;
-      try {
-        raw = bridge.httpGet(url);
-      } catch (err) {
-        throw new XtreamError('network', MESSAGES.network, String(err?.message || err));
-      }
-      let res;
-      try { res = JSON.parse(raw); } catch { throw new XtreamError('parse', MESSAGES.parse); }
-      if (!res.ok) {
-        if (res.error === 'http') throw new XtreamError('http', `${MESSAGES.http} (HTTP ${res.status})`, res.status);
-        throw new XtreamError('network', MESSAGES.network, res.message || '');
-      }
-      try { return JSON.parse(res.body); } catch { throw new XtreamError('parse', MESSAGES.parse, String(res.body || '').slice(0, 120)); }
-    }
-
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), this.timeout);
-    let res;
+  async request(action, extra) {
+    const controller = new AbortController();
+    this.active.add(controller);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, this.timeout);
     try {
-      res = await fetch(url, {
-        signal: ctrl.signal,
-        cache: 'no-store',
-        headers: { accept: 'application/json,text/plain,*/*' },
+      const url = this.buildUrl(action, extra);
+      // O WebView intercepta esta rota local em uma thread de I/O. Não existe
+      // proxy público e a URL autenticada nunca entra no histórico do WebView.
+      const native = globalThis.PrimeNative?.apiVersion?.() === 2;
+      const headers = { Accept: 'application/json,text/plain,*/*' };
+      if (native) headers['X-Prime-Endpoint'] = url;
+      const res = await fetch(native ? '/xtream-api' : url, {
+        headers, signal: controller.signal, cache: 'no-store', credentials: 'omit',
+        referrerPolicy: 'no-referrer', redirect: 'error',
       });
+      if (res.status === 401 || (res.status === 403 && !action)) throw new XtreamError('auth');
+      if (res.status === 408 || res.status === 504) throw new XtreamError('timeout');
+      if (native && res.status === 502) throw new XtreamError('network');
+      if (!res.ok) throw new XtreamError('http', `${MESSAGES.http} (HTTP ${res.status})`);
+      const text = (await res.text()).trim(); // o timeout também cobre o download do corpo
+      if (!text) throw new XtreamError('empty');
+      let result;
+      try { result = JSON.parse(text); } catch { throw new XtreamError('parse'); }
+      if (result == null) throw new XtreamError('empty');
+      if (result?.user_info && ['0', 'false'].includes(String(result.user_info.auth))) throw new XtreamError('auth');
+      return result;
     } catch (err) {
+      if (err instanceof XtreamError) throw err;
+      if (controller.signal.aborted) throw new XtreamError(timedOut ? 'timeout' : 'cancelled');
+      throw new XtreamError('network');
+    } finally {
       clearTimeout(timer);
-      if (err?.name === 'AbortError') throw new XtreamError('timeout', MESSAGES.timeout);
-      // TypeError = rede/CORS/URL inválida
-      throw new XtreamError('network', MESSAGES.network, String(err?.message || err));
-    }
-    clearTimeout(timer);
-
-    if (!res.ok) throw new XtreamError('http', `${MESSAGES.http} (HTTP ${res.status})`, res.status);
-    const text = await res.text();
-    try {
-      return JSON.parse(text);
-    } catch {
-      throw new XtreamError('parse', MESSAGES.parse, text.slice(0, 120));
+      this.active.delete(controller);
     }
   }
 
-  /* ------------------------------------------------------------- conta --- */
   async authenticate() {
-    const data = await this.request(null);
+    const data = await this.request();
     const info = data?.user_info;
-    if (!info) throw new XtreamError('parse', MESSAGES.parse);
-    if (String(info.auth) === '0' || info.auth === 0 || info.auth === false) {
-      throw new XtreamError('auth', info?.message || MESSAGES.auth);
+    const status = clean(info?.status);
+    if (!info || (!status && info.auth == null)) throw new XtreamError('parse');
+    if ((info.auth != null && !['1', 'true'].includes(String(info.auth))) || (status && !/^active$/i.test(status))) {
+      throw new XtreamError('auth');
     }
-    const exp = Number(info.exp_date);
-    if (exp && exp * 1000 < Date.now()) throw new XtreamError('auth', 'Sua conta está expirada.');
-    return { userInfo: info, serverInfo: data?.server_info || {} };
+    const expires = epoch(info.exp_date);
+    if (expires && expires <= Date.now()) throw new XtreamError('auth', 'Sua conta está expirada.');
+    const server = data.server_info || {};
+    const wallClock = panelDate(server.time_now, 0);
+    const timestamp = epoch(server.timestamp_now);
+    this.offset = timestamp && wallClock ? Math.round((wallClock - timestamp) / 60000) * 60000 : 0;
+    const formats = Array.isArray(info.allowed_output_formats) ? info.allowed_output_formats : [];
+    return {
+      username: this.username, status: status || 'Active', expires, offset: this.offset,
+      liveExt: formats.includes('ts') && !formats.includes('m3u8') ? 'ts' : 'm3u8',
+    };
   }
 
-  /* -------------------------------------------------------- categorias --- */
+  // Apenas arte do provedor. Não persistir direct_source, links com login ou HTML.
+  image(value) {
+    const src = clean(Array.isArray(value) ? value.find(Boolean) : value);
+    if (!src || /^(null|undefined|N\/A)$/i.test(src)) return '';
+    try {
+      const url = new URL(src, `${this.base}/`);
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password || /[?&](?:username|password)=/i.test(url.search)) return '';
+      if (url.pathname.includes(`/${encodeURIComponent(this.username)}/${encodeURIComponent(this.password)}/`)) return '';
+      return url.href;
+    } catch { return ''; }
+  }
+
   async categories(kind) {
-    const map = { live: 'get_live_categories', vod: 'get_vod_categories', series: 'get_series_categories' };
-    const rows = await this.request(map[kind]);
-    return (Array.isArray(rows) ? rows : []).map((c) => ({
-      id: String(c.category_id),
-      name: clean(c.category_name) || 'Sem nome',
-      parentId: c.parent_id ? String(c.parent_id) : null,
-    }));
+    const data = await this.request(`get_${kind}_categories`);
+    return list(data, 'category_id', c => ({ name: clean(c.category_name) || 'Sem nome' }));
   }
 
-  /* ------------------------------------------------------------- live ---- */
   async liveStreams() {
-    const rows = await this.request('get_live_streams');
-    return (Array.isArray(rows) ? rows : []).map((s, i) => ({
-      id: String(s.stream_id),
+    const data = await this.request('get_live_streams');
+    return list(data, 'stream_id', (s, i) => ({
       num: Number(s.num) || i + 1,
-      name: clean(s.name) || `Canal ${s.stream_id}`,
-      logo: s.stream_icon || '',
-      catId: String(s.category_id || ''),
-      epgChannelId: s.epg_channel_id || null,
-      archive: !!Number(s.tv_archive),
+      name: clean(s.name) || `Canal ${i + 1}`,
+      logo: this.image(s.stream_icon),
+      ...category(s),
     }));
   }
 
-  /** EPG atual de um canal (get_short_epg). Silencioso: falha = sem EPG. */
-  async shortEpg(streamId, limit = 1) {
-    try {
-      const data = await this.request('get_short_epg', { stream_id: streamId, limit });
-      const rows = data?.epg_listings || [];
-      return rows.map((e) => ({
-        title: b64(e.title) || clean(e.title) || '',
-        desc: b64(e.description) || '',
-        start: e.start ? new Date(`${e.start.replace(' ', 'T')}Z`) : null,
-        end: e.end ? new Date(`${e.end.replace(' ', 'T')}Z`) : null,
-      }));
-    } catch { return []; }
+  async epg(id, full = false) {
+    const data = await this.request(full ? 'get_simple_data_table' : 'get_short_epg', {
+      stream_id: id, limit: full ? null : 6,
+    });
+    if (!data?.epg_listings) return [];
+    return rows(data.epg_listings).filter(Boolean).map(e => ({
+      title: epgText(e.title), desc: epgText(e.description),
+      start: epoch(e.start_timestamp) || panelDate(e.start, this.offset),
+      end: epoch(e.stop_timestamp || e.end_timestamp) || panelDate(e.end || e.stop, this.offset),
+    })).filter(e => e.title).sort((a, b) => a.start - b.start);
   }
 
-  async epgTable(streamId) {
-    try {
-      const data = await this.request('get_simple_data_table', { stream_id: streamId });
-      return (data?.epg_listings || []).map((e) => ({
-        title: b64(e.title) || '',
-        desc: b64(e.description) || '',
-        start: e.start ? new Date(`${e.start.replace(' ', 'T')}Z`) : null,
-        end: e.end ? new Date(`${e.end.replace(' ', 'T')}Z`) : null,
-      }));
-    } catch { return []; }
+  metadata(row) {
+    const date = clean(row.year || row.releaseDate || row.releasedate || row.release_date);
+    const data = {
+      title: clean(row.name || row.title),
+      poster: this.image(row.cover_big || row.movie_image || row.cover || row.stream_icon),
+      backdrop: this.image(row.backdrop_path || row.backdrop),
+      plot: clean(row.plot || row.description),
+      year: date.match(/\b(?:19|20)\d\d\b/)?.[0],
+      genre: clean(row.genre), duration: clean(row.duration), cert: clean(row.certification || row.age),
+      rating: rating(row), cast: clean(row.cast || row.actors), director: clean(row.director),
+    };
+    // Campos ausentes de get_*_info não apagam os que vieram na listagem.
+    return Object.fromEntries(Object.entries(data).filter(([, value]) => value));
   }
 
-  /* --------------------------------------------------------------- VOD --- */
   async vodStreams() {
-    const rows = await this.request('get_vod_streams');
-    return (Array.isArray(rows) ? rows : []).map((m) => ({
-      id: String(m.stream_id),
-      title: clean(m.name) || 'Sem título',
-      poster: m.stream_icon || '',
-      rating: Number(m.rating) || Number(m.rating_5based) * 2 || 0,
-      catId: String(m.category_id || ''),
-      ext: m.container_extension || 'mp4',
-      added: m.added ? Number(m.added) : null,
+    const data = await this.request('get_vod_streams');
+    return list(data, 'stream_id', m => ({
+      title: 'Sem título', ...this.metadata(m), ...category(m),
+      ext: extension(m.container_extension), added: epoch(m.added),
     }));
   }
 
   async vodInfo(id) {
     const data = await this.request('get_vod_info', { vod_id: id });
-    const info = data?.info || {};
-    const movie = data?.movie_data || {};
-    return {
-      id: String(id),
-      title: clean(info.name || movie.name) || '',
-      poster: info.movie_image || info.cover_big || '',
-      backdrop: info.backdrop_path?.[0] || info.movie_image || '',
-      plot: clean(info.description || info.plot) || '',
-      year: (info.releasedate || '').slice(0, 4) || '',
-      rating: Number(info.rating) || 0,
-      genre: clean(info.genre) || '',
-      duration: info.duration || '',
-      cast: clean(info.cast) || '',
-      director: clean(info.director) || '',
-      ext: movie.container_extension || 'mp4',
-      streamId: String(movie.stream_id || id),
-    };
+    const movie = data.movie_data || {};
+    const info = { ...this.metadata(movie), ...this.metadata(data.info || {}) };
+    const ext = extension(movie.container_extension || data.info?.container_extension);
+    if (!Object.keys(info).length && !ext) throw new XtreamError('empty');
+    if (ext) info.ext = ext;
+    return { ...info, streamId: idOf(movie.stream_id) || id };
   }
 
-  /* ------------------------------------------------------------ séries --- */
   async series() {
-    const rows = await this.request('get_series');
-    return (Array.isArray(rows) ? rows : []).map((s) => ({
-      id: String(s.series_id),
-      title: clean(s.name) || 'Sem título',
-      poster: s.cover || '',
-      backdrop: s.backdrop_path?.[0] || '',
-      plot: clean(s.plot) || '',
-      rating: Number(s.rating) || 0,
-      genre: clean(s.genre) || '',
-      year: (s.releaseDate || '').slice(0, 4) || '',
-      catId: String(s.category_id || ''),
-      lastModified: s.last_modified || null,
+    const data = await this.request('get_series');
+    return list(data, 'series_id', s => ({
+      title: 'Sem título', ...this.metadata(s), ...category(s), added: epoch(s.last_modified || s.added),
     }));
   }
 
   async seriesInfo(id) {
     const data = await this.request('get_series_info', { series_id: id });
-    const info = data?.info || {};
-    const seasons = (data?.seasons || []).map((s) => Number(s.season_number)).filter(Boolean);
     const episodes = [];
-    for (const [season, list] of Object.entries(data?.episodes || {})) {
-      for (const ep of list || []) {
+    const seen = new Set();
+    for (const [group, value] of Object.entries(data.episodes || {})) {
+      // Há painéis com temporadas indexadas, arrays de arrays ou episódios planos.
+      if (!value || typeof value !== 'object') continue;
+      const flat = value.id != null || value.stream_id != null;
+      const items = flat ? [value] : Object.values(value);
+      for (const ep of items) {
+        const episodeId = idOf(ep?.id ?? ep?.stream_id);
+        if (!episodeId || seen.has(episodeId)) continue;
+        seen.add(episodeId);
+        const season = Number(ep.season ?? (flat ? 1 : group));
+        const num = Number(ep.episode_num) || 0;
         episodes.push({
-          id: String(ep.id),
-          title: clean(ep.title) || `Episódio ${ep.episode_num}`,
-          season: Number(ep.season) || Number(season),
-          ep: Number(ep.episode_num) || 0,
-          ext: ep.container_extension || 'mp4',
-          duration: ep?.info?.duration || '',
-          plot: clean(ep?.info?.plot) || '',
-          still: ep?.info?.movie_image || '',
-          rating: Number(ep?.info?.rating) || 0,
+          id: episodeId, season: Number.isFinite(season) ? season : 1, ep: num,
+          title: clean(ep.title) || `Episódio ${num}`,
+          ext: extension(ep.container_extension, 'mp4'),
+          duration: clean(ep.info?.duration), plot: clean(ep.info?.plot), still: this.image(ep.info?.movie_image),
         });
       }
     }
     episodes.sort((a, b) => a.season - b.season || a.ep - b.ep);
-    return {
-      info: {
-        title: clean(info.name) || '',
-        poster: info.cover || info.cover_big || '',
-        backdrop: info.backdrop_path?.[0] || '',
-        plot: clean(info.plot) || '',
-        genre: clean(info.genre) || '',
-        rating: Number(info.rating) || 0,
-        year: (info.releaseDate || '').slice(0, 4) || '',
-        cast: clean(info.cast) || '',
-        episodeRunTime: info.episode_run_time || '',
-      },
-      seasons: seasons.length ? seasons : [...new Set(episodes.map((e) => e.season))],
-      episodes,
-    };
+    const seasons = new Set(episodes.map(e => e.season));
+    for (const season of Object.values(data.seasons || {})) {
+      if (season?.season_number != null && Number.isFinite(Number(season.season_number))) seasons.add(Number(season.season_number));
+    }
+    if (!episodes.length) throw new XtreamError('empty', 'O provedor não retornou episódios para esta série.');
+    return { ...this.metadata(data.info || {}), seasons: [...seasons].sort((a, b) => a - b), episodes };
   }
 
-  /* ------------------------------------------------------------ streams -- */
-  liveUrl(streamId, ext = 'm3u8') { return `${this.base}/live/${this.username}/${this.password}/${streamId}.${ext}`; }
-  vodUrl(streamId, ext = 'mp4') { return `${this.base}/movie/${this.username}/${this.password}/${streamId}.${ext}`; }
-  seriesUrl(episodeId, ext = 'mp4') { return `${this.base}/series/${this.username}/${this.password}/${episodeId}.${ext}`; }
-}
-
-/* ---------------------------------------------------------------- utils -- */
-function clean(v) {
-  if (v == null) return '';
-  return String(v).replace(/\s+/g, ' ').trim();
-}
-
-/** Alguns painéis devolvem título/descrição do EPG em base64. */
-function b64(v) {
-  if (!v || typeof v !== 'string') return '';
-  if (v.length % 4 !== 0 || !/^[A-Za-z0-9+/=]+$/.test(v)) return '';
-  try {
-    const out = atob(v);
-    if (/[^\x20-\x7E\u00A0-\uFFFF]/.test(out)) return '';
-    return clean(out);
-  } catch { return ''; }
+  streamUrl(kind, item, liveExt = 'm3u8') {
+    const path = { live: 'live', vod: 'movie', episode: 'series' }[kind];
+    const id = idOf(item?.streamId || item?.id);
+    if (!path || !id) throw new XtreamError('stream');
+    const ext = kind === 'live' ? extension(liveExt, 'm3u8') : extension(item.ext, 'mp4');
+    const segments = [this.username, this.password, id].map(encodeURIComponent).join('/');
+    return `${this.base}/${path}/${segments}.${ext}`;
+  }
 }

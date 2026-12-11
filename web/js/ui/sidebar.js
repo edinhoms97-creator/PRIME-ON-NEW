@@ -1,4 +1,4 @@
-import { countFor } from '../api/provider.js';
+import { countsFor } from '../api/provider.js';
 import { h, icon, debounce } from '../core/dom.js';
 import { store } from '../core/store.js';
 
@@ -13,14 +13,14 @@ export function renderSidebar({ kind, activeId, onSelect, placeholder = 'Pesquis
   const render = (filter = '') => {
     list.innerHTML = '';
     const q = filter.trim().toLowerCase();
-    const visible = cats.filter((c) => c.id !== 'all' || !q ? true : false)
-      .filter((c) => !q || c.name.toLowerCase().includes(q));
+    const visible = cats.filter(c => !q || (c.id !== 'all' && c.name.toLowerCase().includes(q)));
     if (!visible.length) {
       list.appendChild(h('div', { style: { padding: '1rem .5rem', fontSize: '.75rem', color: 'var(--txt-3)' } }, 'Nenhuma categoria encontrada.'));
       return;
     }
+    const counts = countsFor(kind);
     for (const c of visible) {
-      const n = countFor(kind, c.id);
+      const n = counts.get(c.id) || 0;
       const count = parentheses ? `(${n.toLocaleString('pt-BR')})` : String(n);
       list.appendChild(h('button', {
         class: `side-cat ${c.id === activeId ? 'is-active' : ''} ${parentheses ? 'side-cat--inline' : ''}`,
@@ -33,7 +33,7 @@ export function renderSidebar({ kind, activeId, onSelect, placeholder = 'Pesquis
   render();
 
   const input = h('input', {
-    type: 'search', placeholder,
+    type: 'search', placeholder, focusable: true,
     onInput: debounce((e) => render(e.target.value), 90),
   });
 
@@ -49,16 +49,17 @@ export function renderSidebar({ kind, activeId, onSelect, placeholder = 'Pesquis
  */
 export function keepCountsFresh({ el, kind, getActive, repaint, parentheses = false }) {
   const render = () => {
+    const counts = countsFor(kind);
     el.querySelectorAll('.side-cat[data-cat]').forEach((btn) => {
       const id = btn.dataset.cat;
-      const n = countFor(kind, id);
+      const n = counts.get(id) || 0;
       const count = parentheses ? `(${n.toLocaleString('pt-BR')})` : String(n);
       const b = btn.querySelector('.side-count');
       if (b) b.textContent = count;
     });
   };
   return store.subscribe((reason) => {
-    if (reason !== 'watchlist' && reason !== 'history') return;
+    if (reason !== 'watchlist') return;
     render();
     const active = getActive();
     if (active === 'watchlist' || active === 'fav') repaint();

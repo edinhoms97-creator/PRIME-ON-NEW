@@ -1,4 +1,5 @@
-import { loadCatalog } from './api/provider.js';
+import { demoSession, loadCatalog, needsRefresh, refreshCatalog } from './api/provider.js';
+import { XtreamError } from './api/xtream.js';
 import { h, qs, clear } from './core/dom.js';
 import { initKeyboard } from './core/keys.js';
 import { router } from './core/router.js';
@@ -10,7 +11,7 @@ import { renderNew, renderWatchlist } from './screens/list.js';
 import { renderLogin } from './screens/login.js';
 import { renderTV } from './screens/tv.js';
 import { closeMenus } from './ui/header.js';
-import { isPlayerOpen } from './ui/player.js';
+import { isPlayerOpen, closePlayer } from './ui/player.js';
 import { isSearchOpen, closeSearch, openSearch } from './ui/search.js';
 import { toast } from './ui/toast.js';
 
@@ -24,7 +25,7 @@ let mounted = null;
 
 /* ------------------------------------------------------------- bootstrap -- */
 function mount(node) {
-  if (mounted?.__destroy) { try { mounted.__destroy(); } catch {} }
+  mounted?.__destroy?.();
   clear(screenEl);
   screenEl.appendChild(node);
   mounted = node;
@@ -50,39 +51,61 @@ const ROUTES = {
   detalhe: (r) => renderDetail(r),
 };
 
-async function routeTo(route) {
-  // sem sessão → login (exceto se já estamos nele)
-  if (!store.session) {
-    if (route.name !== 'login') { router.go('login', { replace: true }); return; }
-    mount(renderLogin());
+let loginError = '';
+let refreshPending = false;
+function routeTo(route) {
+  refreshPending = false;
+  closeMenus();
+  closeSearch();
+  closePlayer();
+  if (!store.catalog) {
+    if (route.name !== 'login') return router.go('login', { replace: true });
+    mount(renderLogin(loginError));
+    loginError = '';
     return;
   }
-
-  if (route.name === 'login') { router.go('home', { replace: true }); return; }
-
-  // sessão lembrada mas catálogo ainda não carregado (reabriu o app)
-  if (!store.catalog) {
-    if (store.status === 'error') {
-      mount(renderLoginError());
-      return;
-    }
-    mount(loadingScreen());
-    try {
-      await loadCatalog(store.session);
-    } catch { /* a tela de erro aparece no próximo render */ }
-  }
-  if (store.status === 'error') { mount(renderLoginError()); return; }
-
+  if (route.name === 'login') return router.go('home', { replace: true });
   seedDemoHistory();
-  const view = ROUTES[route.name];
-  if (!view) { router.go('home', { replace: true }); return; }
-  mount(view(route));
+  mount(ROUTES[route.name](route));
 }
+
+function reportCache() {
+  if (!store.sessionSaved || !store.cacheSaved) {
+    toast('Sem espaço ou acesso ao armazenamento. Os dados podem não estar disponíveis ao reabrir.', { iconName: 'info' });
+  } else if (store.catalog?.partial) {
+    toast('Playlist parcial. Algumas seções não responderam.', { iconName: 'info' });
+  }
+}
+
+// A atualização em segundo plano não deve interromper a reprodução ou a busca.
+store.subscribe(reason => {
+  if (reason === 'catalog:denied') {
+    loginError = 'A conta expirou ou o acesso foi negado. Entre novamente.';
+    router.go('login', { replace: true });
+  } else if (reason === 'catalog:stale') {
+    toast('Falha ao atualizar. Mantivemos a última playlist salva.', { iconName: 'wifiOff' });
+  } else if (reason === 'catalog:refreshed') {
+    refreshPending = true;
+    if (store.cacheSaved && !store.catalog.partial) toast('Playlist atualizada.');
+    else reportCache();
+  } else if (reason === 'catalog:loaded') {
+    reportCache();
+  }
+  if (refreshPending && !isPlayerOpen() && !isSearchOpen()) routeTo(router.current);
+});
+
+function refreshIfNeeded() {
+  if (!document.hidden && navigator.onLine !== false && needsRefresh()) refreshCatalog();
+}
+addEventListener('online', refreshIfNeeded);
+addEventListener('offline', () => {
+  if (store.catalog && !store.session.demo) toast('Sem conexão. Você pode consultar a playlist salva.', { iconName: 'wifiOff' });
+});
+document.addEventListener('visibilitychange', refreshIfNeeded);
 
 /** Primeira execução no modo demo: histórico com progresso para a home ficar viva. */
 function seedDemoHistory() {
   if (!store.session?.demo || store.history.length) return;
-  if (localStorage.getItem('primeon.v1.seeded')) return;
   const items = (store.catalog?.trending || []).slice(0, 6);
   items.forEach((it, i) => {
     store.history.push({
@@ -91,26 +114,15 @@ function seedDemoHistory() {
       dur: 6000, pos: 3200, ts: Date.now() - i * 900000,
     });
   });
-  try { localStorage.setItem('primeon.v1.seeded', '1'); } catch {}
-}
-
-function renderLoginError() {
-  const el = renderLogin();
-  const card = el.querySelector('.login-card');
-  const msg = card?.querySelector('.login-msg');
-  if (msg) {
-    msg.className = 'login-msg is-error';
-    msg.innerHTML = `<span>${store.error?.message || 'Falha ao carregar o catálogo.'}</span>`;
-  }
-  return el;
 }
 
 /* ------------------------------------------------------------- teclado ---- */
 function handleEscape() {
-  if (isPlayerOpen()) return false;          // o player trata o Esc internamente
+  if (isPlayerOpen()) { closePlayer(); return true; }
   if (isSearchOpen()) { closeSearch(); return true; }
   if (qs('.menu')) { closeMenus(); return true; }
-  if (router.current?.name === 'detalhe') { history.back(); return true; }
+  if (!store.catalog) return false;
+  if (router.current?.name === 'detalhe') { qs('.detail-close')?.click(); return true; }
   if (router.current?.name !== 'home') { router.go('home'); return true; }
   return false;
 }
@@ -122,7 +134,7 @@ addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const t = document.activeElement;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
-  if (isPlayerOpen()) return;
+  if (!store.catalog || isPlayerOpen() || isSearchOpen()) return;
   if (e.key === '/' || (e.key.length === 1 && /[a-zA-Z0-9]/.test(e.key))) {
     e.preventDefault();
     openSearch({ initial: e.key === '/' ? '' : e.key });
@@ -130,24 +142,26 @@ addEventListener('keydown', (e) => {
 });
 
 /* --------------------------------------------------------------- start ---- */
-router
-  .add('login', (r) => routeTo(r))
-  .add('home', (r) => routeTo(r))
-  .add('tv', (r) => routeTo(r))
-  .add('filmes', (r) => routeTo(r))
-  .add('series', (r) => routeTo(r))
-  .add('novos', (r) => routeTo(r))
-  .add('watchlist', (r) => routeTo(r))
-  .add('detalhe', (r) => routeTo(r));
+window.primeBack = handleEscape;
 
-// ?demo=1 abre direto o catálogo de demonstração (útil para preview/teste)
-if (!store.session && new URLSearchParams(location.search).get('demo') === '1') {
-  store.setSession({ url: 'demo.local', username: 'demonstração', password: '', demo: true });
+async function start() {
+  const demo = new URLSearchParams(location.search).get('demo') === '1';
+  const saved = store.session || (demo && demoSession);
+  if (saved) {
+    mount(loadingScreen('Abrindo playlist…'));
+    try {
+      await loadCatalog(saved, { restore: true });
+      if (!saved.demo && navigator.onLine === false) {
+        toast('Sem conexão. Exibindo a playlist salva.', { iconName: 'wifiOff' });
+      }
+    } catch (error) {
+      store.setSession(null);
+      loginError = error instanceof XtreamError ? error.message : 'Não foi possível abrir a playlist. Entre novamente.';
+    }
+  }
+  for (const route of ['login', ...Object.keys(ROUTES)]) router.add(route);
+  router.start(routeTo);
+  refreshIfNeeded();
 }
 
-router.start((route) => { routeTo(route); });
-
-// status bar de debug opcional (?debug=1)
-if (new URLSearchParams(location.search).has('debug')) {
-  addEventListener('error', (e) => toast(`Erro: ${e.message}`, { iconName: 'info' }));
-}
+start();

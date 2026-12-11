@@ -368,7 +368,7 @@ export function openPlayer(opts) {
   return player;
 }
 
-function closePlayer() {
+export function closePlayer() {
   if (player) player.close();
   player = null;
 }

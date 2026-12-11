@@ -1,3 +1,4 @@
+import { store } from '../core/store.js';
 import { searchAll } from '../api/provider.js';
 import { h, icon, debounce } from '../core/dom.js';
 import { channelCard, posterCard } from './cards.js';
@@ -51,7 +52,7 @@ export function openSearch({ initial = '', onPickChannel, onPickTitle } = {}) {
 
   el.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSearch(); }
-    if (e.key === 'ArrowDown') { e.preventDefault(); el.querySelector('[data-focus="1"]')?.focus(); }
+    if (e.key === 'ArrowDown' && e.target === input) { e.preventDefault(); el.querySelector('[data-focus="1"]')?.focus(); }
   });
 
   document.getElementById('overlays').appendChild(el);
@@ -62,7 +63,7 @@ export function openSearch({ initial = '', onPickChannel, onPickTitle } = {}) {
 }
 
 export function closeSearch() {
-  if (overlay) { overlay.remove(); overlay = null; }
+  if (overlay) { overlay.remove(); overlay = null; store.emit('search:closed'); }
 }
 
 export const isSearchOpen = () => !!overlay;

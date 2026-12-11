@@ -1,3 +1,5 @@
+import { refreshCatalog } from '../api/provider.js';
+import { toast } from './toast.js';
 import { h, icon } from '../core/dom.js';
 import { store } from '../core/store.js';
 
@@ -10,26 +12,31 @@ const NAV = [
   { id: 'watchlist', label: 'Watch List', href: '#/watchlist' },
 ];
 
-let openMenuEl = null;
+let dismiss;
 
 export function closeMenus() {
-  if (openMenuEl) { openMenuEl.remove(); openMenuEl = null; }
+  dismiss?.();
+  dismiss = null;
 }
 
 function menu(content, anchor) {
   closeMenus();
   const el = h('div', { class: 'menu' }, content);
-  el.style.right = `${window.innerWidth - anchor.getBoundingClientRect().right}px`;
-  el.style.top = `${anchor.getBoundingClientRect().bottom + 10}px`;
-  document.querySelector('.screen')?.appendChild(el);
-  openMenuEl = el;
-  setTimeout(() => {
-    const off = (e) => {
-      if (!el.contains(e.target) && !anchor.contains(e.target)) { closeMenus(); document.removeEventListener('pointerdown', off); }
-    };
-    document.addEventListener('pointerdown', off);
-  }, 0);
-  return el;
+  const rect = anchor.getBoundingClientRect();
+  el.style.right = `${window.innerWidth - rect.right}px`;
+  el.style.top = `${rect.bottom + 10}px`;
+  el.style.maxHeight = `min(32rem, ${window.innerHeight - rect.bottom - 16}px)`;
+  document.getElementById('screen').appendChild(el);
+  const outside = e => {
+    if (!el.contains(e.target) && !anchor.contains(e.target)) closeMenus();
+  };
+  document.addEventListener('pointerdown', outside);
+  dismiss = () => {
+    document.removeEventListener('pointerdown', outside);
+    if (el.contains(document.activeElement)) anchor.focus({ preventScroll: true });
+    el.remove();
+  };
+  el.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
 }
 
 export function renderHeader({ active = 'home', onSearch, onLogout, user } = {}) {
@@ -59,17 +66,23 @@ export function renderHeader({ active = 'home', onSearch, onLogout, user } = {})
 }
 
 function notifications(anchor) {
-  const items = [
+  const items = store.session.demo ? [
     ['Novo episódio de Cidade Escura', 'T2 • E5 já disponível', false],
     ['Horizonte entrou no catálogo', 'Adicionado aos lançamentos', false],
     ['Sua lista foi sincronizada', 'Watch List atualizada', true],
-  ];
+  ] : [['Playlist', lastUpdate(), true]];
   menu([
-    h('div', { class: 'menu-head' }, 'Notificações', h('span', { style: { color: 'var(--txt-4)' } }, '3')),
+    h('div', { class: 'menu-head' }, 'Notificações', h('span', { style: { color: 'var(--txt-4)' } }, String(items.length))),
     ...items.map(([t, s, read]) => h('div', { class: 'notif' },
       h('i', { class: `notif-dot ${read ? 'read' : ''}` }),
       h('div', {}, h('p', {}, t), h('span', {}, s)))),
   ], anchor);
+}
+
+function lastUpdate() {
+  const date = new Date(store.catalog.updatedAt);
+  const formatted = date.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  return `Última atualização: ${formatted}${store.catalog.partial ? ' (parcial)' : ''}`;
 }
 
 function profile(anchor, user, onLogout) {
@@ -85,12 +98,23 @@ function profile(anchor, user, onLogout) {
     h('div', { class: 'menu-sep' }),
     h('div', { class: 'menu-note' }, user?.status ? `Status da conta: ${user.status}` : 'Conta local — credenciais salvas neste aparelho.'),
     h('div', { class: 'menu-sep' }),
-    h('button', { class: 'menu-item', onClick: () => { closeMenus(); location.hash = '#/watchlist'; } },
+    !store.session.demo ? [
+      h('div', { class: 'menu-note' }, lastUpdate()),
+      h('button', {
+        class: 'menu-item', focusable: true, disabled: store.refreshing,
+        onClick: () => {
+          closeMenus();
+          toast('Atualizando playlist…', { iconName: 'retry', ms: 1400 });
+          refreshCatalog();
+        },
+      }, h('span', { html: icon('retry') }), store.refreshing ? 'Atualizando…' : 'Atualizar playlist'),
+    ] : null,
+    h('button', { class: 'menu-item', focusable: true, onClick: () => { closeMenus(); location.hash = '#/watchlist'; } },
       h('span', { html: icon('list') }), 'Minha Watch List'),
-    h('button', { class: 'menu-item', onClick: () => { closeMenus(); location.hash = '#/novos'; } },
+    h('button', { class: 'menu-item', focusable: true, onClick: () => { closeMenus(); location.hash = '#/novos'; } },
       h('span', { html: icon('clock') }), 'Novos & Recentes'),
     h('div', { class: 'menu-sep' }),
-    h('button', { class: 'menu-item is-danger', onClick: () => { closeMenus(); onLogout?.(); } },
+    h('button', { class: 'menu-item is-danger', focusable: true, onClick: () => { closeMenus(); onLogout?.(); } },
       h('span', { html: icon('logout') }), 'Sair da conta'),
   ], anchor);
 }

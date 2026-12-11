@@ -1,0 +1,107 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { XtreamClient, nowPlaying } from '../web/js/api/xtream.js';
+
+const session = { url: ' painel.test:8443/prefixo/player_api.php?x=ignorado ', username: 'A B/é', password: '#?+/&' };
+const make = extra => new XtreamClient({ ...session, ...extra });
+
+test('host, subpasta, porta, query e segmentos de stream codificados', () => {
+  const client = make();
+  const api = new URL(client.buildUrl('get_series_info', { series_id: '15' }));
+  assert.equal(client.base, 'https://painel.test:8443/prefixo');
+  assert.equal(api.pathname, '/prefixo/player_api.php');
+  assert.deepEqual(Object.fromEntries(api.searchParams), {
+    username: session.username, password: session.password, action: 'get_series_info', series_id: '15',
+  });
+  for (const [kind, path, ext] of [['live', 'live', 'm3u8'], ['vod', 'movie', 'mp4'], ['episode', 'series', 'mkv']]) {
+    assert.equal(client.streamUrl(kind, { id: '9', ext: kind === 'episode' ? 'mkv' : '' }),
+      `${client.base}/${path}/A%20B%2F%C3%A9/%23%3F%2B%2F%26/9.${ext}`);
+  }
+  assert.equal(make({ url: 'http://tv.test:8080/' }).base, 'http://tv.test:8080');
+  for (const url of ['', 'ftp://test', 'file:///etc', 'bad host', 'https://user:test@tv.test', '//tv.test']) {
+    assert.throws(() => make({ url }), { code: 'url' });
+  }
+  assert.throws(() => client.streamUrl('vod', { id: '../x' }), { code: 'stream' });
+});
+
+test('não expõe resposta, URL ou credenciais em erros de rede, autenticação ou JSON', async t => {
+  const api = make();
+  const marker = 'privado';
+  const fetch = t.mock.method(globalThis, 'fetch', () => Promise.reject(new TypeError(marker)));
+  await assert.rejects(api.authenticate(), e => e.code === 'network' && !e.message.includes(marker));
+  for (const [body, status, code] of [
+    ['<html>privado</html>', 200, 'parse'], [' ', 200, 'empty'], ['null', 200, 'empty'],
+    ['{}', 200, 'parse'], ['{}', 401, 'auth'], ['{}', 500, 'http'], ['{}', 504, 'timeout'],
+    [{ user_info: { auth: '0', message: marker } }, 200, 'auth'],
+    [{ user_info: { auth: true, status: 'Disabled' } }, 200, 'auth'],
+    [{ user_info: { auth: 1, exp_date: 1000 } }, 200, 'auth'],
+  ]) {
+    fetch.mock.mockImplementation(async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }));
+    await assert.rejects(api.authenticate(), e => e.code === code && !e.message.includes(marker));
+  }
+});
+
+test('timeout inclui o consumo do corpo e solta o controller', async t => {
+  const api = make({ timeout: 10 });
+  t.mock.method(globalThis, 'fetch', async (_, { signal }) => ({
+    ok: true, status: 200,
+    text: () => new Promise((_, reject) => signal.addEventListener('abort', reject)),
+  }));
+  await assert.rejects(api.authenticate(), { code: 'timeout' });
+  assert.equal(api.active.size, 0);
+});
+
+test('o APK usa rota local assíncrona; não trata a sessão como parte do catálogo', async t => {
+  const api = make();
+  globalThis.PrimeNative = { apiVersion: () => 2 };
+  t.after(() => { delete globalThis.PrimeNative; });
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    user_info: { auth: '1', status: 'Active', password: session.password, allowed_output_formats: ['ts'] },
+  }));
+  const user = await api.authenticate();
+  const [url, opts] = fetch.mock.calls[0].arguments;
+  assert.equal(url, '/xtream-api');
+  assert.equal(opts.headers['X-Prime-Endpoint'], api.buildUrl());
+  assert.equal(user.liveExt, 'ts');
+  assert.equal(user.password, undefined);
+});
+
+test('EPG UTF-8 e texto comum, horário do painel e progresso usando o programa atual', async t => {
+  const api = make();
+  const start = Date.UTC(2026, 11, 11, 18);
+  api.offset = -3 * 3600000;
+  t.mock.method(api, 'request', async () => ({ epg_listings: [
+    { title: Buffer.from('Notícias à tarde').toString('base64'), description: 'Sem legenda', start_timestamp: start / 1000, stop_timestamp: start / 1000 + 1800 },
+    { title: 'Esporte ao vivo', start: '2026-12-11 15:30:00', end: '2026-12-11 16:00:00' },
+  ] }));
+  const rows = await api.epg(123);
+  const current = nowPlaying(rows, start + 900000);
+  assert.equal(current.title, 'Notícias à tarde');
+  assert.equal(current.desc, 'Sem legenda');
+  assert.equal(current.progress, 0.5);
+  assert.equal(nowPlaying(rows, start + 1800000).title, 'Esporte ao vivo');
+  assert.equal(nowPlaying(rows, start + 3600000), null);
+});
+
+test('séries agrupadas ou planas, especiais T0, extensões por episódio e fichas de filmes', async t => {
+  const api = make();
+  const fetch = t.mock.method(api, 'request', async () => ({
+    info: { name: 'Série', releaseDate: '2025-03-10', backdrop_path: '/fundo.jpg' },
+    seasons: { a: { season_number: '1' } }, episodes: {
+      2: [{ id: '4', episode_num: 3, container_extension: 'mkv' }, { id: '3', episode_num: 1 }],
+      0: [{ id: '1', season: 0, episode_num: 2 }], 1: [null, { id: 2, episode_num: 1 }],
+    },
+  }));
+  const result = await api.seriesInfo('11');
+  assert.equal(result.backdrop, 'https://painel.test:8443/fundo.jpg');
+  assert.deepEqual(result.seasons, [0, 1, 2]);
+  assert.deepEqual(result.episodes.map(e => e.id), ['1', '2', '3', '4']);
+  assert.equal(result.episodes[3].ext, 'mkv');
+  fetch.mock.mockImplementation(async () => ({ episodes: [{ id: 6, season: 3, episode_num: 2 }] }));
+  assert.deepEqual((await api.seriesInfo('12')).seasons, [3]);
+  fetch.mock.mockImplementation(async () => ({ info: { plot: 'Resumo', backdrop_path: ['https://img.test/bg'] }, movie_data: { container_extension: 'avi', stream_id: 28 } }));
+  const movie = await api.vodInfo(1);
+  assert.deepEqual(movie, { plot: 'Resumo', backdrop: 'https://img.test/bg', ext: 'avi', streamId: '28' });
+  assert.equal(api.image('javascript:alert(1)'), '');
+  assert.equal(api.image('https://img.test/?password=hidden'), '');
+});

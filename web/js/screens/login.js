@@ -1,7 +1,7 @@
-import { loadCatalog } from '../api/provider.js';
+import { demoSession, loadCatalog } from '../api/provider.js';
 import { h, icon } from '../core/dom.js';
 import { router } from '../core/router.js';
-import { store } from '../core/store.js';
+import { XtreamError } from '../api/xtream.js';
 import { toast } from '../ui/toast.js';
 
 /**
@@ -9,14 +9,13 @@ import { toast } from '../ui/toast.js';
  * Valida em player_api.php; em caso de falha mostra o motivo exato.
  * O botão de demonstração libera o catálogo local sem credenciais.
  */
-export function renderLogin() {
-  const saved = store.session && !store.session.demo ? store.session : { url: '', username: '', password: '' };
-
-  const urlInput = h('input', { type: 'text', placeholder: 'http://example.com:80', value: saved.url || '', spellcheck: 'false', autocomplete: 'off' });
-  const userInput = h('input', { type: 'text', placeholder: 'Usuário', value: saved.username || '', spellcheck: 'false', autocomplete: 'username' });
-  const passInput = h('input', { type: 'password', placeholder: 'Senha', value: saved.password || '', autocomplete: 'current-password' });
-  const btn = h('button', { class: 'login-btn', type: 'submit' }, 'ENTRAR');
-  const msg = h('div', { class: 'login-msg hidden' });
+export function renderLogin(initialError = '') {
+  const urlInput = h('input', { type: 'text', focusable: true, placeholder: 'https://example.com:443', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'none' });
+  const userInput = h('input', { type: 'text', focusable: true, placeholder: 'Usuário', spellcheck: 'false', autocomplete: 'username', autocapitalize: 'none' });
+  const passInput = h('input', { type: 'password', focusable: true, placeholder: 'Senha', autocomplete: 'current-password' });
+  const btn = h('button', { class: 'login-btn', focusable: true, type: 'submit' }, 'ENTRAR');
+  const demo = h('button', { class: 'login-link', focusable: true, type: 'button', onClick: () => connect(demoSession) }, 'Entrar em modo demonstração');
+  const msg = h('div', { class: 'login-msg hidden', role: 'status' });
 
   const showMsg = (text, type = 'error') => {
     msg.className = `login-msg ${type === 'error' ? 'is-error' : 'is-ok'}`;
@@ -24,46 +23,34 @@ export function renderLogin() {
     msg.querySelector('span').textContent = text;
   };
 
-  const setBusy = (busy) => {
-    btn.disabled = busy;
-    btn.innerHTML = busy ? '<span class="spinner"></span>' : 'ENTRAR';
-  };
+  if (initialError) showMsg(initialError);
 
-  const submit = async (e) => {
-    e?.preventDefault();
+  async function connect(session) {
+    if (btn.disabled) return;
+    btn.disabled = demo.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>';
+    showMsg(session.demo ? 'Abrindo demonstração…' : 'Conectando ao painel…', 'ok');
+    try {
+      await loadCatalog(session);
+      passInput.value = '';
+      if (!session.demo) toast('Conectado. Bem-vindo!');
+      router.go('home', { replace: true });
+    } catch (err) {
+      showMsg(err instanceof XtreamError ? err.message : 'Não foi possível entrar. Confira os dados e tente novamente.');
+      btn.disabled = demo.disabled = false;
+      btn.textContent = 'ENTRAR';
+    }
+  }
+
+  function submit(e) {
+    e.preventDefault();
     const url = urlInput.value.trim();
     const username = userInput.value.trim();
     const password = passInput.value;
-
     if (!url) { showMsg('Informe a URL do painel Xtream Codes.'); urlInput.focus(); return; }
     if (!username || !password) { showMsg('Informe usuário e senha da sua assinatura.'); (username ? passInput : userInput).focus(); return; }
-
-    setBusy(true);
-    showMsg('Conectando ao painel…', 'ok');
-    const session = { url, username, password, demo: false };
-    try {
-      await loadCatalog(session);
-      store.setSession(session);
-      toast('Conectado. Bem-vindo!', { iconName: 'check' });
-      router.go('home');
-    } catch (err) {
-      showMsg(err?.message || 'Não foi possível entrar. Confira os dados e tente novamente.');
-      setBusy(false);
-    }
-  };
-
-  const demo = async () => {
-    setBusy(true);
-    const session = { url: 'demo.local', username: 'demonstração', password: '', demo: true };
-    try {
-      await loadCatalog(session);
-      store.setSession(session);
-      router.go('home');
-    } catch (err) {
-      showMsg(err?.message || 'Falha ao abrir a demonstração.');
-      setBusy(false);
-    }
-  };
+    connect({ url, username, password });
+  }
 
   const form = h('form', { class: 'login-form', onSubmit: submit },
     h('label', { class: 'field' },
@@ -86,18 +73,13 @@ export function renderLogin() {
     h('div', { class: 'login-sub' }, 'PRIME ON'),
     form,
     h('div', { class: 'login-foot' },
-      h('button', { class: 'login-link', type: 'button', onClick: demo }, 'Entrar em modo demonstração'),
-      h('span', { class: 'login-link', style: { textDecoration: 'none', cursor: 'default' } }, 'v1.0')),
-    h('p', { class: 'login-note' }, 'Suas credenciais ficam salvas apenas neste aparelho. A URL deve apontar para o painel Xtream Codes (player_api.php).'));
+      demo,
+      h('span', { class: 'login-link', style: { textDecoration: 'none', cursor: 'default' } }, 'v1.1.0')),
+    h('p', { class: 'login-note' }, 'Use o host ou a URL do painel Xtream Codes. Prefira HTTPS. A sessão fica neste aparelho ou, na web, nesta aba.'));
 
   const el = h('div', { class: 'screen' },
     h('div', { class: 'login' }, card));
 
-  // Enter em qualquer campo envia o formulário
-  [urlInput, userInput, passInput].forEach((i) => i.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') submit(e);
-  }));
-
-  requestAnimationFrame(() => (urlInput.value ? (userInput.value ? passInput : userInput) : urlInput).focus());
+  requestAnimationFrame(() => urlInput.focus());
   return el;
 }

@@ -1,3 +1,4 @@
+import { endSession } from '../api/provider.js';
 import { h } from '../core/dom.js';
 import { router } from '../core/router.js';
 import { store } from '../core/store.js';
@@ -15,10 +16,10 @@ function openSearchOverlay() {
 }
 
 function logout() {
-  store.setSession(null);
+  endSession();
   closeSearch();
   toast('Sessão encerrada', { iconName: 'logout' });
-  router.go('login');
+  router.go('login', { replace: true });
 }
 
 export function buildScreen({ active = 'home', body, flush = false } = {}) {

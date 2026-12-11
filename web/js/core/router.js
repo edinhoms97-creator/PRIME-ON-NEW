@@ -2,12 +2,12 @@
  * router.js — rotas por hash (#/home, #/tv, #/filmes, #/series, ...).
  * Mantém o histórico do navegador/Android para o botão voltar.
  */
-const routes = new Map();
+const routes = new Set();
 let onChange = null;
 let current = null;
 
 export const router = {
-  add(name, handler) { routes.set(name, handler); return this; },
+  add(name) { routes.add(name); return this; },
 
   parse(hash = location.hash) {
     const raw = (hash || '#/home').replace(/^#\/?/, '');

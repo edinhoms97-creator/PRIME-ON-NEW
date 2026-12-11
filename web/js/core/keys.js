@@ -76,6 +76,7 @@ function focusFirst(root) {
 
 export function initKeyboard({ onEscape, onEnter } = {}) {
   addEventListener('keydown', (e) => {
+    if (e.defaultPrevented) return;
     const dir = ARROWS[e.key];
     const active = document.activeElement;
     const typing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
@@ -84,7 +85,8 @@ export function initKeyboard({ onEscape, onEnter } = {}) {
       // setas verticais dentro de campo de texto continuam navegando;
       // horizontais ficam para o cursor do texto.
       if (typing && (dir === 'left' || dir === 'right')) return;
-      const list = candidates();
+      const scope = document.querySelector('.search-overlay') || document.querySelector('.menu button')?.closest('.menu');
+      const list = candidates(scope);
       if (!list.length) return;
       const from = active && active.matches?.(SEL) ? active : null;
       const target = from ? best(from, list, dir) : null;
