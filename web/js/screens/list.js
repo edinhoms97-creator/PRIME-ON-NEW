@@ -45,8 +45,10 @@ export function renderList(route) {
 /** “Ver tudo” preserva a ordem, o tipo e os dados dos cards da Home. */
 export function renderRail(route) {
   const history = route.name === 'historico';
-  const title = history ? 'HISTÓRICO' : 'EM ALTA';
-  const items = history ? store.history : store.catalog.trending;
+  const channels = history && route.arg === 'canais';
+  const series = route.arg === 'series';
+  const title = history ? (channels ? 'CANAIS' : 'HISTÓRICO') : (series ? 'SÉRIES EM ALTA' : 'FILMES EM ALTA');
+  const items = history ? (channels ? store.channelHistory : store.history) : store.catalog.trending[series ? 'series' : 'vod'];
   const card = history ? histCard : tileCard;
   const onOpen = item => router.go(`detalhe/${item.kind}/${item.id}`);
   const grid = h('div', { class: 'grid' }, items.map(item => card(item, { onOpen })));

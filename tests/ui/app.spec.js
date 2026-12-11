@@ -46,7 +46,7 @@ function data() {
   };
 }
 
-async function login(page, catalog, native = false) {
+async function prepareLogin(page, catalog, native = false) {
   const calls = [];
   const endpoint = native ? `${origin}/xtream-api` : 'https://panel.test/player_api.php*';
   await page.route(endpoint, async route => {
@@ -54,7 +54,7 @@ async function login(page, catalog, native = false) {
     const url = new URL(native ? req.headers()['x-prime-endpoint'] : req.url());
     const action = url.searchParams.get('action') || 'login';
     calls.push(action);
-    const body = catalog[action];
+    const body = await catalog[action];
     if (!body) return route.abort();
     return route.fulfill({ json: body, headers: { 'access-control-allow-origin': '*' } });
   });
@@ -62,6 +62,11 @@ async function login(page, catalog, native = false) {
   await page.locator('.field input').nth(0).fill('panel.test');
   await page.locator('.field input').nth(1).fill('teste');
   await page.locator('.field input').nth(2).fill('simulado');
+  return calls;
+}
+
+async function login(page, catalog, native = false) {
+  const calls = await prepareLogin(page, catalog, native);
   await page.locator('.login-btn').click();
   await expect(page.locator('.hero-title')).toBeVisible();
   return calls;
@@ -69,6 +74,8 @@ async function login(page, catalog, native = false) {
 
 test('preserva a grade da TV e a hierarquia do Hero em tamanhos distintos', async ({ page }) => {
   await page.goto(`${origin}/index.html?demo=1`);
+  await expect(page.locator('.hero-dots button')).toHaveCount(12);
+  await expect(page.locator('.rail-section .section-title')).toHaveText(['Filmes em alta', 'Séries em alta', 'Canais']);
   for (const [width, height] of [[1376, 768], [800, 450], [640, 360], [390, 844]]) {
     await page.setViewportSize({ width, height });
     await expect(page.locator('.hero-title')).toHaveText('O ÚLTIMO IMPÉRIO');
@@ -99,8 +106,11 @@ test('rotação, seleção por controle, detalhes e reprodução de demonstraç�
   await expect(page.locator('.hero-title')).toHaveText('SOMBRA DA NOITE');
   await page.locator('.hero-dots button').nth(1).focus();
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator('.hero-title')).toHaveText('CIDADE ESCURA');
+  await expect(page.locator('.hero-title')).toHaveText('O CONFRONTO');
   await page.getByText('Mais informações').click();
+  await expect(page.locator('.detail-title')).toHaveText('O CONFRONTO');
+  await page.locator('.detail-close').click();
+  await page.locator('.tile-card[data-key="series:201"]').click();
   await expect(page.locator('.detail-title')).toHaveText('CIDADE ESCURA');
   await page.getByText('Temporada 2').click();
   await page.locator('.ep').first().click();
@@ -112,7 +122,9 @@ test('rotação, seleção por controle, detalhes e reprodução de demonstraç�
   await page.keyboard.press('Escape');
   await expect(page.locator('.player')).toHaveCount(0);
   await page.locator('.detail-close').click();
-  await expect(page.locator('.hist-card').first()).toHaveAttribute('data-key', 'series:201');
+  await expect(page.locator('.hist-card').first()).toHaveAttribute('data-key', 'live:1');
+  await page.locator('.tile-card[data-key="series:201"]').click();
+  await expect(page.locator('.season-tabs .is-active')).toHaveText('Temporada 2');
 });
 
 test('EPG, paginação, cache ao reabrir, atualização manual e fallback em falha', async ({ page }) => {
@@ -132,6 +144,7 @@ test('EPG, paginação, cache ao reabrir, atualização manual e fallback em fal
   await page.locator('.ch-card').nth(70).locator('.ch-epg').click();
   await expect(page.locator('.detail-title')).toHaveText('Canal 71');
   await expect(page.locator('.ep-title').first()).toHaveText('Jornal do dia');
+  await expect(page.locator('.detail-note')).toHaveText('O canal não informou os próximos programas.');
   await page.locator('.detail-close').click();
   await go(page, 'home');
   catalog.get_vod_streams[0].name = 'Filme atualizado';
@@ -164,12 +177,13 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
     };
   });
   const log = () => page.evaluate(() => window.mediaLog);
-  await login(page, data(), true);
-  await page.locator('.hero-dots button').nth(1).click();
+  const catalog = data();
+  catalog.get_vod_streams = []; // preserva o acesso direto à série quando a conta não tem filmes
+  await login(page, catalog, true);
   await expect(page.locator('.hero-plot')).toHaveText('Outro resumo');
   await expect(page.locator('.hero-media img')).toHaveAttribute('src', './assets/img/hero.jpg');
   await page.locator('.hero-actions .btn-primary').click();
-  expect((await log())[0].path).toBe('/series/teste/simulado/50.mp4');
+  expect((await log())[0]).toMatchObject({ path: '/series/teste/simulado/50.mp4', cover: false });
   await page.evaluate(() => window.primeBack());
   await page.getByText('Mais informações').click();
   await page.getByText('Temporada 2').click();
@@ -181,14 +195,17 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
   await go(page, 'tv');
   await page.locator('.ch-card').nth(7).click();
   await expect(page.locator('.player-title')).toHaveText('Canal 8');
+  expect((await log()).at(-1).cover).toBe(true);
+  await page.keyboard.press('a');
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('.player-title')).toHaveText('Canal 9');
-  expect((await log()).at(-1).path).toBe('/live/teste/simulado/20.m3u8');
+  expect((await log()).at(-1)).toMatchObject({ path: '/live/teste/simulado/20.m3u8', cover: false });
+  await page.keyboard.press('a');
   await page.keyboard.press('ArrowUp');
   expect((await log()).at(-1).path).toBe('/live/teste/simulado/19.m3u8');
   const emitError = () => page.evaluate(() => window.primeMediaEvent(window.mediaLog.at(-1).id, 'error', 0, 0, 0, 'network'));
   await emitError();
-  expect((await log()).at(-1).path).toBe('/live/teste/simulado/19.ts');
+  expect((await log()).at(-1)).toMatchObject({ path: '/live/teste/simulado/19.ts', cover: true });
   await emitError();
   await expect(page.locator('.err-text')).toBeVisible();
   await page.getByText('Tentar novamente').click();
@@ -263,6 +280,9 @@ for (const format of ['m3u8', 'ts']) {
     await login(page, catalog);
     await page.locator('.hero-actions .btn-primary').click();
     await expect.poll(() => page.locator('video').evaluate(v => v.currentTime)).toBeGreaterThan(0);
+    await expect(page.locator('video')).toHaveCSS('object-fit', 'cover');
+    await page.keyboard.press('a');
+    await expect(page.locator('video')).toHaveCSS('object-fit', 'contain');
     expect(requested).toContain(`12.${format}`);
     expect(requested).not.toContain(format === 'ts' ? '12.m3u8' : '12.ts');
     await page.keyboard.press('Escape');
@@ -270,19 +290,19 @@ for (const format of ['m3u8', 'ts']) {
   });
 }
 
-test('Assistir direto na série em destaque, histórico e favoritos com controle remoto', async ({ page }) => {
+test('Ver tudo por seção da Home e favoritos com controle remoto', async ({ page }) => {
   await page.goto(`${origin}/index.html?demo=1`);
-  await page.locator('.hero-dots button').nth(2).click();
-  await page.locator('.hero-actions .btn-primary').click();
-  await expect(page.locator('.player-title')).toHaveText('CIDADE ESCURA');
-  await expect(page.locator('.player-sub')).toContainText('T1 • E1');
-  await page.keyboard.press('Escape');
-  await page.getByText('Ver tudo').last().click();
-  await expect(page.locator('.catalog-title')).toHaveText('HISTÓRICO');
-  await expect(page.locator('.grid .hist-card').first()).toHaveAttribute('data-key', 'series:201');
-  await page.evaluate(() => window.primeBack());
-  await page.getByText('Ver tudo').first().click();
-  await expect(page.locator('.catalog-title')).toHaveText('EM ALTA');
+  for (const [i, title, kind] of [[0, 'FILMES EM ALTA', 'vod'], [1, 'SÉRIES EM ALTA', 'series'], [2, 'CANAIS', 'live']]) {
+    const rail = page.locator('.rail-section').nth(i);
+    const keys = await rail.locator('[data-key]').evaluateAll(cards => cards.map(card => card.dataset.key));
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.every(key => key.startsWith(kind + ':'))).toBe(true);
+    await rail.getByText('Ver tudo').click();
+    await expect(page.locator('.catalog-title')).toHaveText(title);
+    expect(await page.locator('.grid [data-key]').evaluateAll(cards => cards.map(card => card.dataset.key))).toEqual(keys);
+    await page.evaluate(() => window.primeBack());
+    await expect(page.locator('.hero-title')).toBeVisible();
+  }
   await go(page, 'tv');
   const channel = page.locator('.ch-card').first();
   await channel.focus();
@@ -290,4 +310,150 @@ test('Assistir direto na série em destaque, histórico e favoritos com controle
   await expect(channel.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('[data-cat="fav"]').click();
   await expect(page.locator('.ch-card')).toHaveCount(1);
+});
+
+test('entrada restaura o formulário no erro e mantém o carregamento até a última lista', async ({ page }) => {
+  const catalog = data();
+  catalog.login = { user_info: { auth: 0 } };
+  const calls = await prepareLogin(page, catalog);
+  await page.locator('.login-btn').click();
+  await expect(page.locator('.login-msg')).toContainText('inválidos');
+  await expect(page.locator('.field input').nth(1)).toHaveValue('teste');
+  catalog.login = data().login;
+  let finish;
+  catalog.get_series = new Promise(resolve => { finish = resolve; });
+  await page.locator('.login-btn').click();
+  await expect.poll(() => calls).toContain('get_series');
+  await expect(page.locator('.loading-screen[role="status"]')).toContainText('Carregando playlist');
+  await expect(page.locator('.loading-screen .spinner')).toBeVisible();
+  await expect(page.locator('.login-form, .hero')).toHaveCount(0);
+  finish(data().get_series);
+  await expect(page.locator('.hero-title')).toHaveText('O Filme');
+  await expect(page.locator('.loading-screen')).toHaveCount(0);
+});
+
+test('Hero usa o fanart da ficha antes do pôster e a atualização automática respeita os três dias', async ({ page }) => {
+  await page.clock.install();
+  const catalog = data();
+  catalog.get_vod_categories.push({ category_id: 9, category_name: 'Lançamentos' });
+  catalog.get_vod_streams.push({ stream_id: 4, name: 'Estreia', category_id: 9, stream_icon: `${origin}/assets/img/hero.jpg` });
+  catalog.get_vod_info.info.backdrop_path = ['https://panel.test/inexistente.jpg'];
+  catalog.get_vod_info.info.fanart = `${origin}/assets/img/hist-1.jpg`;
+  const calls = await login(page, catalog);
+  await expect(page.locator('.hero-title')).toHaveText('Estreia');
+  await expect(page.locator('.hero-dots button')).toHaveCount(1);
+  await expect(page.locator('.hero-media img')).toHaveAttribute('src', catalog.get_vod_info.info.fanart);
+  catalog.get_vod_streams[1].name = 'Nova estreia';
+  await page.clock.fastForward(71 * 3600000);
+  await expect(page.locator('.hero-title')).toHaveText('Estreia');
+  expect(calls.filter(action => action === 'login')).toHaveLength(1);
+  await page.clock.fastForward(61 * 60000);
+  await expect(page.locator('.hero-title')).toHaveText('Nova estreia');
+  expect(calls.filter(action => action === 'get_vod_streams')).toHaveLength(2);
+});
+
+test('Info abre programação por dia além dos 12 primeiros itens, sem lotar o card ou exceder 72 horas', async ({ page }) => {
+  const catalog = data();
+  const now = Date.now();
+  const oneHour = 3600000;
+  catalog.get_short_epg.epg_listings[0].start_timestamp = now - oneHour;
+  catalog.get_short_epg.epg_listings[0].stop_timestamp = now + oneHour;
+  catalog.get_simple_data_table = { epg_listings: [
+    { title: 'Quarto dia', start_timestamp: now + 73 * oneHour },
+    ...Array.from({ length: 17 }, (_, n) => ({
+      title: `Programa ${n + 1}`, start_timestamp: now + (1 + n * 4) * oneHour,
+      stop_timestamp: n === 16 ? 0 : now + (5 + n * 4) * oneHour,
+    })),
+  ] };
+  const calls = await login(page, catalog);
+  await go(page, 'tv');
+  const channel = page.locator('.ch-card').first();
+  await expect(channel.locator('.ch-epg')).toHaveText('Jornal do dia');
+  await expect(channel).not.toContainText('Programa 1');
+  expect(calls).not.toContain('get_simple_data_table');
+  await channel.focus();
+  await page.keyboard.press('i');
+  await expect(page.locator('.detail-meta')).toContainText('Agora: Jornal do dia');
+  await expect(page.locator('.ep-title')).toHaveCount(18);
+  await expect(page.locator('.ep-title').nth(1)).toHaveText('Programa 1');
+  await expect(page.locator('.ep-title').last()).toHaveText('Programa 17');
+  await expect(page.locator('.ep-dur').nth(1)).toHaveText(/\d\d:\d\d – \d\d:\d\d/);
+  await expect(page.locator('.ep-list .detail-label').first()).toHaveText(/A seguir · .*\d\d\/\d\d/);
+  await expect(page.locator('.detail-note')).toContainText('Programação parcial');
+  await expect(page.locator('.detail')).not.toContainText('Quarto dia');
+  await expect(page.locator('.detail-actions .btn-primary')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.ep').first()).toBeFocused();
+  catalog.get_short_epg = catalog.get_simple_data_table = { epg_listings: [] };
+  await page.evaluate(() => { location.hash = '#/detalhe/live/140'; });
+  await expect(page.locator('.detail-note')).toHaveText('Programação indisponível no momento.');
+  await expect(page.locator('.ep')).toHaveCount(0);
+});
+
+test('segurar Enter alterna uma vez, mesmo com repetição, e o toque curto continua abrindo o item', async ({ page }) => {
+  await page.clock.install();
+  await page.goto(`${origin}/index.html?demo=1`);
+  const hold = async target => {
+    await target.focus();
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.clock.fastForward(750);
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+  };
+  await expect(page.locator('.hero-actions .btn-primary')).toBeFocused();
+  const movie = page.locator('.tile-card[data-key="vod:130"]');
+  await hold(movie);
+  await expect(movie.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+  await hold(movie);
+  await expect(movie.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'false');
+  await go(page, 'series');
+  const series = page.locator('.poster-card').first();
+  await hold(series);
+  await expect(series.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.detail-title')).toHaveText('CIDADE ESCURA');
+  await page.keyboard.press('Escape');
+  await go(page, 'watchlist');
+  await expect(page.locator('.poster-card')).toHaveCount(1);
+  await hold(page.locator('.poster-card'));
+  await expect(page.locator('.poster-card')).toHaveCount(0);
+  await go(page, 'tv');
+  const channel = page.locator('.ch-card').first();
+  await hold(channel);
+  await expect(channel.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.player')).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.player.is-cover')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await go(page, 'home');
+  await expect(page.locator('.hero-actions .btn-primary')).toBeFocused();
+  await hold(page.locator('.hist-card').first());
+  await expect(page.locator('.toasts')).toContainText('Canal removido dos favoritos');
+});
+
+test.describe('Tela de toque', () => {
+  test.use({ hasTouch: true });
+  test('toque longo não abre o item ao soltar; deslizar não adiciona', async ({ page }) => {
+    await page.goto(`${origin}/index.html?demo=1`);
+    await go(page, 'filmes');
+    const client = await page.context().newCDPSession(page);
+    const movie = page.locator('.poster-card').first();
+    const bounds = await movie.boundingBox();
+    const x = bounds.x + bounds.width / 2;
+    const y = bounds.y + bounds.height / 2;
+    const touch = (type, dx = 0) => client.send('Input.dispatchTouchEvent', {
+      type, touchPoints: type === 'touchEnd' ? [] : [{ x: x + dx, y }],
+    });
+    await touch('touchStart');
+    await expect(movie.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+    await touch('touchEnd');
+    await expect(movie.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+    await touch('touchStart');
+    await touch('touchMove', 36);
+    await touch('touchEnd');
+    await expect(movie.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+    await movie.tap();
+    await expect(page.locator('.detail-title')).toHaveText('SOMBRA DA NOITE');
+  });
 });

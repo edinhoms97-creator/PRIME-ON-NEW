@@ -1,6 +1,7 @@
 import { demoSession, loadCatalog, needsRefresh, refreshCatalog } from './api/provider.js';
 import { XtreamError } from './api/xtream.js';
-import { h, qs, clear } from './core/dom.js';
+import { CATALOG_TTL } from './core/cache.js';
+import { qs, clear } from './core/dom.js';
 import { initKeyboard } from './core/keys.js';
 import { router } from './core/router.js';
 import { store } from './core/store.js';
@@ -14,6 +15,7 @@ import { closeMenus } from './ui/header.js';
 import { isPlayerOpen, closePlayer } from './ui/player.js';
 import { isSearchOpen, closeSearch, openSearch } from './ui/search.js';
 import { toast } from './ui/toast.js';
+import { loadingScreen } from './ui/states.js';
 
 /**
  * main.js — bootstrap do PRIME ON.
@@ -30,16 +32,6 @@ function mount(node) {
   clear(screenEl);
   screenEl.appendChild(node);
   mounted = node;
-}
-
-function loadingScreen(text = 'Conectando ao painel…') {
-  return h('div', { class: 'screen' },
-    h('div', { class: 'login' },
-      h('div', { class: 'login-card', style: { textAlign: 'center' } },
-        h('div', { class: 'login-title' }, 'PRIME ON'),
-        h('div', { style: { display: 'grid', placeItems: 'center', gap: '1rem', padding: '1.5rem 0 .5rem' } },
-          h('div', { class: 'spinner', style: { width: '1.6rem', height: '1.6rem', borderColor: 'rgba(255,255,255,.2)', borderTopColor: '#fff' } }),
-          h('p', { style: { fontSize: '.8125rem', color: 'var(--txt-3)' } }, text)))));
 }
 
 const ROUTES = {
@@ -81,7 +73,20 @@ function reportCache() {
 }
 
 // A atualização em segundo plano não deve interromper a reprodução ou a busca.
+let refreshTimer;
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  if (!store.catalog || store.session.demo) return;
+  // A abertura ou uma falha de atualização manual não reinicia o prazo.
+  const { updatedAt, user } = store.catalog;
+  const remaining = Math.min(updatedAt + CATALOG_TTL, user.expires || Infinity) - Date.now();
+  const delay = remaining > 0 ? Math.min(remaining, CATALOG_TTL) : 15 * 60000;
+  refreshTimer = setTimeout(refreshIfNeeded, delay);
+}
+
 store.subscribe(reason => {
+  if (reason === 'session') clearTimeout(refreshTimer);
+  if (['catalog:loaded', 'catalog:refreshed', 'catalog:stale'].includes(reason)) scheduleRefresh();
   if (reason === 'catalog:denied') {
     loginError = 'A conta expirou ou o acesso foi negado. Entre novamente.';
     router.go('login', { replace: true });
@@ -98,7 +103,9 @@ store.subscribe(reason => {
 });
 
 function refreshIfNeeded() {
-  if (!document.hidden && navigator.onLine !== false && needsRefresh()) refreshCatalog();
+  if (document.hidden || navigator.onLine === false || store.refreshing) return;
+  if (needsRefresh()) refreshCatalog();
+  else scheduleRefresh();
 }
 addEventListener('online', refreshIfNeeded);
 addEventListener('offline', () => {
@@ -109,12 +116,10 @@ document.addEventListener('visibilitychange', refreshIfNeeded);
 /** Primeira execução no modo demo: histórico com progresso para a home ficar viva. */
 function seedDemoHistory() {
   if (!store.session?.demo || store.history.length) return;
-  const items = (store.catalog?.trending || []).slice(0, 6);
-  items.forEach((it, i) => {
+  store.catalog.live.items.slice(0, 6).forEach((ch, i) => {
     store.history.push({
-      key: it.key, kind: it.kind, id: it.id, title: it.title, poster: it.poster,
-      progress: [0.62, 0.28, 0.81, 0.45, 0.13, 0.7][i] || 0.4,
-      dur: 6000, pos: 3200, ts: Date.now() - i * 900000,
+      key: `live:${ch.id}`, kind: 'live', id: ch.id, title: ch.name, poster: ch.logo,
+      progress: ch.epg?.progress || 0, ts: Date.now() - i * 900000,
     });
   });
 }
@@ -140,7 +145,7 @@ addEventListener('keydown', (e) => {
   if (!store.catalog || isPlayerOpen() || isSearchOpen()) return;
   if (e.key === 'ContextMenu' && t?.matches('button[data-key]')) {
     e.preventDefault();
-    t.querySelector('.wl-btn')?.click();
+    if (!e.repeat) t.dispatchEvent(new Event('hold'));
     return;
   }
   if ((e.key.toLowerCase() === 'i' || e.key === 'Info') && t?.matches('.ch-card')) {

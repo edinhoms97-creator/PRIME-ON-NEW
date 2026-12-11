@@ -1,7 +1,7 @@
-import { CATALOG_TTL, EPG_TTL, PlaylistCache, fresh } from '../core/cache.js';
+import { CATALOG_TTL, DAY, EPG_TTL, PlaylistCache, fresh } from '../core/cache.js';
 import { store } from '../core/store.js';
 import { demoCatalog } from './demo.js';
-import { XtreamClient, XtreamError } from './xtream.js';
+import { guideWindow, XtreamClient, XtreamError } from './xtream.js';
 
 const KINDS = ['live', 'vod', 'series'];
 const LABELS = { live: 'TODOS OS CANAIS', vod: 'TODOS OS FILMES', series: 'TODAS AS SÉRIES' };
@@ -16,12 +16,15 @@ class DemoProvider {
     const movies = [...demoCatalog.movies, ...demoCatalog.trendingItems.map(t => ({
       ...t, plot: 'Uma história de tensão e sobrevivência em um mundo que muda mais rápido do que os personagens.', duration: '1h 50min',
     }))];
+    // Conserva a arte dos destaques locais que pertencem aos lançamentos.
+    const releases = movies.filter(it => it.launch);
+    const art = demoCatalog.featured.filter(it => it.kind === 'vod' && releases.some(m => m.id === it.id));
     this.catalog = {
       live: { categories: demoCatalog.liveCategories, items: demoCatalog.channels },
       vod: { categories: demoCatalog.vodCategories, items: movies },
       series: { categories: demoCatalog.seriesCategories, items: demoCatalog.series },
-      featured: demoCatalog.featured,
-      trending: demoCatalog.trendingItems,
+      featured: [...art, ...releases.filter(m => !art.some(it => it.id === m.id))].slice(0, 12).map(m => asTile('vod', m)),
+      trending: { vod: demoCatalog.trendingItems, series: demoCatalog.series.slice(0, 10).map(s => asTile('series', s)) },
       user: { username: demoSession.username, status: 'Demo' },
     };
     return this.catalog;
@@ -41,29 +44,32 @@ function categories(kind, source) {
   return pseudo.concat(source.filter(c => !pseudo.some(p => p.id === c.id)));
 }
 
+function asTile(kind, item) {
+  return { ...item, kind, key: keyOf(kind, item) };
+}
+
 function ranked(kind, items) {
   return [...items].sort((a, b) =>
     Number(!!(b.backdrop || b.poster)) - Number(!!(a.backdrop || a.poster)) ||
     (b.rating || 0) - (a.rating || 0) || b.added - a.added
-  ).slice(0, 10).map(item => ({ ...item, kind, key: keyOf(kind, item) }));
+  ).slice(0, 10).map(item => asTile(kind, item));
 }
 
-// Os resumos de séries ainda não têm episódios. O tipo vem da coleção, não
-// da presença de um campo que só chegará com get_series_info.
-export function highlights(catalog) {
-  const vod = ranked('vod', catalog.vod.items);
-  const series = ranked('series', catalog.series.items);
-  const trending = [];
-  for (let i = 0; i < Math.max(vod.length, series.length) && trending.length < 10; i++) {
-    if (vod[i]) trending.push(vod[i]);
-    if (series[i] && trending.length < 10) trending.push(series[i]);
-  }
-  if (!trending.length) {
-    for (const ch of catalog.live.items.slice(0, 10)) {
-      trending.push({ ...ch, kind: 'live', key: keyOf('live', ch), title: ch.name, poster: ch.logo });
-    }
-  }
-  return { trending, featured: trending.slice(0, 5) };
+// A pasta do provedor prevalece sobre a idade do cadastro e a nota.
+function highlights(catalog) {
+  const movies = catalog.vod.items;
+  const trending = { vod: ranked('vod', movies), series: ranked('series', catalog.series.items) };
+  const folders = new Set(catalog.vod.categories
+    .filter(c => /(?:^|[^a-z])lancamentos?(?:[^a-z]|$)/.test(normalize(c.name)))
+    .map(c => c.id));
+  let launches = movies.filter(m => folders.has(m.catId) || m.catIds?.some(id => folders.has(id)));
+  if (!launches.length) launches = movies.filter(m => m.launch);
+  let featured = launches.sort((a, b) => b.added - a.added).slice(0, 12).map(m => asTile('vod', m));
+  // Catálogos sem a pasta continuam navegáveis, inclusive os só de TV.
+  if (!featured.length) featured = trending.vod.length ? trending.vod : trending.series.slice(0, 5);
+  if (!featured.length) featured = catalog.live.items.slice(0, 5).map(ch =>
+    asTile('live', { ...ch, title: ch.name, poster: ch.logo }));
+  return { trending, featured };
 }
 
 function valid(catalog) {
@@ -90,6 +96,8 @@ export class XtreamProvider {
     if (valid(saved) && (restore || fresh(saved.updatedAt, CATALOG_TTL))) {
       if (user) saved.user = user;
       if (!saved.user.expires || saved.user.expires > Date.now()) {
+        // Migra o snapshot com a antiga grade mista sem baixar a playlist de novo.
+        if (!saved.trending?.vod || !saved.trending?.series) Object.assign(saved, highlights(saved));
         this.client.offset = saved.user.offset;
         this.catalog = saved;
         return saved;
@@ -123,7 +131,7 @@ export class XtreamProvider {
       const keep = !items?.length && previous?.items.length;
       if (!cats || !items || keep) catalog.partial = true;
       if (items && kind !== 'live') {
-        for (const it of items) it.launch = fresh(it.added, 120 * CATALOG_TTL);
+        for (const it of items) it.launch = fresh(it.added, 120 * DAY);
       }
       catalog[kind] = {
         categories: keep || (!cats?.length && previous) ? previous.categories : categories(kind, cats || []),
@@ -170,9 +178,13 @@ export class XtreamProvider {
   }
 
   async epg(id, full = false) {
-    const listings = await this.cached(`epg:${id}`, EPG_TTL, () => this.client.epg(id)).catch(() => []);
-    if (listings.length || !full) return listings;
-    return this.cached(`guide:${id}`, EPG_TTL, () => this.client.epg(id, true)).catch(() => []);
+    // A grade leve não baixa três dias por canal. O detalhe sempre consulta a
+    // tabela completa, mesmo quando o resumo só contém o programa atual.
+    const read = extended => this.cached(`${extended ? 'guide' : 'epg'}:${id}`, EPG_TTL,
+      async () => guideWindow(await this.client.epg(id, extended))).catch(() => []);
+    if (!full) return guideWindow(await read(false));
+    const [guide, summary] = await Promise.all([read(true), read(false)]);
+    return guideWindow([...guide, ...summary]);
   }
 
   streamUrl(kind, item, ext) {
@@ -208,10 +220,9 @@ export function endSession() {
 
 export function needsRefresh(now = Date.now()) {
   if (provider?.kind !== 'xtream' || store.refreshing || !store.catalog) return false;
-  const { updatedAt, user, partial } = store.catalog;
+  const { updatedAt, user } = store.catalog;
   const expired = user.expires && user.expires <= now;
-  const ttl = partial ? 15 * 60 * 1000 : CATALOG_TTL;
-  return (expired || !fresh(updatedAt, ttl, now)) && !fresh(provider.attemptedAt, 60000, now);
+  return (expired || !fresh(updatedAt, CATALOG_TTL, now)) && !fresh(provider.attemptedAt, 60000, now);
 }
 
 export async function refreshCatalog() {

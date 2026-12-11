@@ -46,11 +46,14 @@ function heroBanner(featured) {
       meta.appendChild(h('span', { class: part === next.cert ? 'cert' : 'truncate' }, part));
     });
     plot.textContent = live ? next.epg?.desc || 'Programação ao vivo' : next.plot || 'Sinopse não disponível para este título.';
-    if (!item || next.key !== item.key || next.backdrop !== item.backdrop || next.poster !== item.poster) {
+    if (!item || next.key !== item.key || next.backdrop !== item.backdrop || next.altBackdrops !== item.altBackdrops || next.poster !== item.poster) {
       clear(media);
-      const fallback = './assets/img/hero.jpg';
+      const summary = featured[index];
       media.classList.toggle('hero-live', live && !!next.logo);
-      media.appendChild(artwork([next.backdrop, next.poster, fallback], '', true));
+      media.appendChild(artwork([
+        next.backdrop, ...(next.altBackdrops || []), summary.backdrop, ...(summary.altBackdrops || []),
+        next.poster, summary.poster, './assets/img/hero.jpg',
+      ], '', true));
     }
     item = next;
   }
@@ -112,18 +115,24 @@ export function renderHome() {
   const { featured, trending } = store.catalog;
   const hero = featured.length ? heroBanner(featured) : null;
   const openInfo = item => router.go(`detalhe/${item.kind}/${item.id}`);
-  const rail = h('section', { class: 'rail-section' }, railHeader('Em alta', 'alta'),
-    h('div', { class: 'rail' }, trending.map(it => tileCard(it, { onOpen: openInfo }))));
+  function rail(title, kind) {
+    const items = trending[kind];
+    if (!items.length) return null;
+    return h('section', { class: 'rail-section' }, railHeader(title, `alta/${kind}`),
+      h('div', { class: 'rail' }, items.map(it => tileCard(it, { onOpen: openInfo }))));
+  }
   const history = h('section', { class: 'rail-section' });
   function paintHistory() {
+    const channels = store.channelHistory;
     clear(history);
-    history.append(railHeader('Histórico', store.history.length ? 'historico' : null),
-      store.history.length
-        ? h('div', { class: 'rail' }, store.history.slice(0, 10).map(entry => histCard(entry, { onOpen: openInfo })))
-        : h('p', { class: 'rail-more', style: { padding: '.4rem 0 1rem' } }, 'O que você assistir aparece aqui.'));
+    history.append(railHeader('Canais', channels.length ? 'historico/canais' : null),
+      channels.length
+        ? h('div', { class: 'rail' }, channels.slice(0, 10).map(entry => histCard(entry, { onOpen: openInfo })))
+        : h('p', { class: 'rail-more', style: { padding: '.4rem 0 1rem' } }, 'Os canais que você assistir aparecem aqui.'));
   }
   paintHistory();
-  const body = h('div', { class: 'shell-body shell-body--flush' }, hero, h('div', { class: 'body-rails' }, rail, history));
+  const body = h('div', { class: 'shell-body shell-body--flush' }, hero,
+    h('div', { class: 'body-rails' }, rail('Filmes em alta', 'vod'), rail('Séries em alta', 'series'), history));
   const el = buildScreen({ active: 'home', body, flush: true });
   el.querySelector('.shell').classList.add('shell--home');
   attachScrollHeader(el);

@@ -17,28 +17,34 @@ export function artwork(sources, alt = '', eager = false) {
   return node;
 }
 
-function watchButton(key) {
+function updateWatchButton(btn, key, on) {
   const live = key.startsWith('live:');
-  const update = (btn, on) => {
-    btn.classList.toggle('is-on', on);
-    btn.innerHTML = icon(on ? (live ? 'star' : 'check') : 'plus');
-    btn.title = live ? (on ? 'Remover dos favoritos' : 'Adicionar aos favoritos')
-      : (on ? 'Remover da Watch List' : 'Adicionar à Watch List');
-    btn.setAttribute('aria-label', btn.title);
-    btn.setAttribute('aria-pressed', String(on));
-  };
+  btn.classList.toggle('is-on', on);
+  btn.innerHTML = icon(on ? (live ? 'star' : 'check') : 'plus');
+  btn.title = live ? (on ? 'Remover dos favoritos' : 'Adicionar aos favoritos')
+    : (on ? 'Remover da Watch List' : 'Adicionar à Watch List');
+  btn.setAttribute('aria-label', btn.title);
+  btn.setAttribute('aria-pressed', String(on));
+}
+
+function toggleWatch(key) {
+  const on = store.toggleWatchlist(key);
+  const message = key.startsWith('live:') ? (on ? 'Canal adicionado aos favoritos' : 'Canal removido dos favoritos')
+    : (on ? 'Adicionado à Watch List' : 'Removido da Watch List');
+  toast(message, { iconName: on ? 'check' : 'close' });
+  document.querySelectorAll(`[data-key="${key}"] .wl-btn`).forEach(b => updateWatchButton(b, key, on));
+}
+
+function cardKey(key) {
+  return { 'data-key': key, 'data-hold': true, onHold: () => toggleWatch(key) };
+}
+
+function watchButton(key) {
   const btn = h('span', {
     class: 'wl-btn', role: 'button', tabindex: '0', focusable: true,
-    onClick: e => {
-      e.stopPropagation();
-      const on = store.toggleWatchlist(key);
-      const message = live ? (on ? 'Canal adicionado aos favoritos' : 'Canal removido dos favoritos')
-        : (on ? 'Adicionado à Watch List' : 'Removido da Watch List');
-      toast(message, { iconName: on ? 'check' : 'close' });
-      document.querySelectorAll(`[data-key="${key}"] .wl-btn`).forEach(b => update(b, on));
-    },
+    onClick: e => { e.stopPropagation(); toggleWatch(key); },
   });
-  update(btn, store.inWatchlist(key));
+  updateWatchButton(btn, key, store.inWatchlist(key));
   return btn;
 }
 
@@ -47,7 +53,7 @@ export function channelCard(ch, { onOpen }) {
   const logo = artwork([ch.logo], ch.name);
   const initials = ch.name.replace(/[^A-Za-zÀ-Ú0-9 ]/g, '').trim().slice(0, 3).toUpperCase();
   return h('button', {
-    class: 'ch-card', focusable: true, 'data-key': key, 'aria-label': `Assistir ${ch.name}`,
+    class: 'ch-card', focusable: true, ...cardKey(key), 'aria-label': `Assistir ${ch.name}`,
     onClick: () => onOpen(ch),
   },
     h('span', { class: 'badge badge-live' }, h('i', { class: 'pulse' }), 'AO VIVO'),
@@ -70,7 +76,7 @@ export function posterCard(item, { kind, onOpen }) {
   const image = artwork([item.poster, item.backdrop], item.title);
   return h('button', {
     class: `poster-card ${series ? 'poster-series' : 'poster-movies'} ${item.baked ? 'baked' : ''}`,
-    focusable: true, 'data-key': key, title: item.title, 'aria-label': item.title,
+    focusable: true, ...cardKey(key), title: item.title, 'aria-label': item.title,
     onClick: () => onOpen(item),
   },
     h('div', { class: 'poster' },
@@ -84,7 +90,7 @@ export function posterCard(item, { kind, onOpen }) {
 export function tileCard(item, { onOpen }) {
   return h('button', {
     class: `tile-card ${item.kind === 'live' ? 'is-logo' : ''}`,
-    focusable: true, 'data-key': item.key, title: item.title, onClick: () => onOpen(item),
+    focusable: true, ...cardKey(item.key), title: item.title, onClick: () => onOpen(item),
   },
     h('div', { class: 'tile' }, artwork([item.poster, item.backdrop], item.title),
       h('span', { class: 'missing-art', html: icon(item.kind === 'live' ? 'tv' : 'film') })),
@@ -98,7 +104,7 @@ export function histCard(entry, { onOpen }) {
   const label = entry.kind === 'live' ? 'Ao vivo' : rest ? `${rest} min restantes` : `${pct}%`;
   return h('button', {
     class: `hist-card ${entry.kind === 'live' ? 'is-logo' : ''}`,
-    focusable: true, 'data-key': entry.key, title: entry.title, onClick: () => onOpen(entry),
+    focusable: true, ...cardKey(entry.key), title: entry.title, onClick: () => onOpen(entry),
   },
     h('div', { class: 'hist' },
       artwork([entry.poster], entry.title),

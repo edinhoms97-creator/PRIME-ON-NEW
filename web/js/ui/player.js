@@ -31,11 +31,12 @@ class Player {
     this.previousFocus = document.activeElement;
     this.native = !!globalThis.PrimeNative?.mediaStart;
     this.full = this.native;
-    this.cover = false;
     this.volume = 1;
     this.muted = false;
     this.sequence = 0;
     this.render(opts.demo);
+    // Só os canais começam preenchendo a tela, sem esticar a imagem.
+    this.setAspect(this.live);
     this.select(opts);
   }
 
@@ -280,11 +281,15 @@ class Player {
 
   toggleMute() { this.setVolume(this.volume || 1, !this.muted); }
 
+  setAspect(cover) {
+    this.cover = cover;
+    this.media?.aspect?.(cover);
+    this.root.classList.toggle('is-cover', cover);
+    this.btnAspect.setAttribute('aria-pressed', String(cover));
+  }
+
   aspect() {
-    this.cover = !this.cover;
-    this.media?.aspect?.(this.cover);
-    this.root.classList.toggle('is-cover', this.cover);
-    this.btnAspect.setAttribute('aria-pressed', String(this.cover));
+    this.setAspect(!this.cover);
     this.showNotice(this.cover ? 'Preencher tela (com corte)' : 'Ajustar à tela (sem corte)');
   }
 

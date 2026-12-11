@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CATALOG_TTL, PlaylistCache, fresh } from '../web/js/core/cache.js';
+import { CATALOG_TTL, DAY, PlaylistCache, fresh } from '../web/js/core/cache.js';
 import { XtreamProvider, loadCatalog, getProvider, refreshCatalog, endSession, needsRefresh, countsFor, listFor } from '../web/js/api/provider.js';
 import { store } from '../web/js/core/store.js';
 
@@ -36,7 +36,9 @@ test('catalogar sem rajada de EPG, distinguir os tipos de id igual e reabrir off
   const session = account('cache');
   const first = new XtreamProvider(session);
   const catalog = await first.load();
-  assert.deepEqual(catalog.featured.map(item => item.key), ['vod:7', 'series:7']);
+  assert.deepEqual(catalog.featured.map(item => item.key), ['vod:7']);
+  assert.deepEqual(catalog.trending.vod.map(item => item.key), ['vod:7']);
+  assert.deepEqual(catalog.trending.series.map(item => item.key), ['series:7']);
   assert.equal(calls.length, 7);
   const details = await Promise.all([first.detail('vod', '7'), first.detail('vod', '7')]);
   assert.equal(calls.length, 8);
@@ -68,6 +70,8 @@ test('atualizar sob demanda sem destruir o último catálogo em falhas totais ou
   assert.equal(countsFor('vod').get('6'), 1);
   assert.equal(listFor('vod', '4')[0].id, '7');
   assert.equal(needsRefresh(), false);
+  assert.equal(CATALOG_TTL, 72 * 3600000);
+  assert.equal(needsRefresh(before.updatedAt + CATALOG_TTL - 1), false);
   assert.equal(needsRefresh(before.updatedAt + CATALOG_TTL), true);
   assert.equal(fresh(before.updatedAt + 1, CATALOG_TTL, before.updatedAt), false);
   delete data.login;
@@ -117,4 +121,58 @@ test('cache vencido abre de imediato, mas revogação explícita de acesso encer
   await refreshCatalog();
   assert.equal(store.session, null);
   assert.equal(store.catalog, null);
+});
+
+test('Hero usa até 12 filmes da pasta Lançamentos, inclusive em categoria secundária e cache antigo', async t => {
+  const { data, calls } = panel(t);
+  const session = account('lancamentos');
+  data.get_vod_categories.push({ category_id: 77, category_name: '🎬 Filmes • LANÇAMENTOS 4K' });
+  data.get_vod_streams = Array.from({ length: 15 }, (_, i) => ({
+    stream_id: 100 + i, name: `Lançamento ${i}`, added: Date.now() - (160 - i) * DAY,
+    category_id: i === 14 ? 4 : 77, category_ids: i === 14 ? [4, 77] : [],
+  }));
+  data.get_vod_streams.push({ stream_id: 3, category_id: 4, name: 'Outra pasta', rating: 10, added: Date.now() - DAY });
+  const first = new XtreamProvider(session);
+  const catalog = await first.load();
+  const expected = Array.from({ length: 12 }, (_, i) => `vod:${114 - i}`);
+  assert.deepEqual(catalog.featured.map(item => item.key), expected);
+  assert.equal(catalog.trending.vod[0].key, 'vod:3');
+  assert.equal(catalog.featured[0].launch, false); // Novos & Recentes continua usando 120 dias.
+  const old = [catalog.trending.series[0], catalog.trending.vod[0]];
+  await first.cache.write('catalog', { ...catalog, featured: old, trending: old });
+  const restored = await new XtreamProvider(session).load({ restore: true });
+  assert.deepEqual(restored.featured.map(item => item.key), expected);
+  assert.equal(restored.trending.series[0].key, 'series:7');
+  assert.equal(calls.length, 7);
+  data.get_vod_streams = data.get_vod_streams.slice(-3);
+  assert.deepEqual((await first.refresh()).featured.map(item => item.key), ['vod:114', 'vod:113']);
+});
+
+test('somente os detalhes pedem o guia completo; combina o resumo e limita também os dados salvos a 72 h', async t => {
+  const { data, calls } = panel(t);
+  const provider = new XtreamProvider(account('guia'));
+  const now = Date.now();
+  const program = (title, start, end) => ({ title, start_timestamp: start, end_timestamp: end });
+  const next = program('Esporte', now + 60000, now + 3600000);
+  data.get_short_epg.epg_listings = [program('Jornal', now - 60000, next.start_timestamp), next];
+  data.get_simple_data_table = { epg_listings: [
+    program('Fora do limite', now + 3 * DAY + 60000, now + 4 * DAY),
+    program('Filme', now + 2 * DAY, now + 2 * DAY + 3600000),
+    { ...next, description: 'Campeonato' }, program('Anterior', now - DAY, now - 60000),
+  ] };
+  await provider.load();
+  const titles = list => list.map(e => e.title);
+  assert.deepEqual(titles(await provider.epg('7')), ['Jornal', 'Esporte']);
+  assert.equal(calls.includes('get_simple_data_table'), false);
+  const guide = await provider.epg('7', true);
+  assert.deepEqual(titles(guide), ['Jornal', 'Esporte', 'Filme']);
+  assert.equal(guide[1].desc, 'Campeonato');
+  assert.deepEqual(titles((await provider.cache.read('guide:7')).data), ['Esporte', 'Filme']);
+  assert.deepEqual(await provider.epg('7', true), guide);
+  assert.equal(calls.filter(a => a === 'get_simple_data_table').length, 1);
+  assert.equal(calls.filter(a => a === 'get_short_epg').length, 1);
+  delete data.get_simple_data_table;
+  assert.deepEqual(titles(await provider.epg('8', true)), ['Jornal', 'Esporte']);
+  delete data.get_short_epg;
+  assert.deepEqual(await provider.epg('9', true), []);
 });

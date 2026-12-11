@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { XtreamClient, nowPlaying } from '../web/js/api/xtream.js';
+import { XtreamClient, guideWindow, nowPlaying } from '../web/js/api/xtream.js';
 
 const session = { url: ' painel.test:8443/prefixo/player_api.php?x=ignorado ', username: 'A B/é', password: '#?+/&' };
 const make = extra => new XtreamClient({ ...session, ...extra });
@@ -104,4 +104,34 @@ test('séries agrupadas ou planas, especiais T0, extensões por episódio e fich
   assert.deepEqual(movie, { plot: 'Resumo', backdrop: 'https://img.test/bg', ext: 'avi', streamId: '28' });
   assert.equal(api.image('javascript:alert(1)'), '');
   assert.equal(api.image('https://img.test/?password=hidden'), '');
+});
+
+test('janela móvel da programação trata horários incompletos, repetidos e o corte exato de três dias', () => {
+  const now = Date.UTC(2026, 11, 11, 18);
+  const limit = now + 72 * 3600000;
+  const rows = [
+    null, {}, { title: 'Só o título' },
+    { title: 'Fora', start: limit, end: limit + 3600000 },
+    { title: 'Último', start: limit - 1000 },
+    { title: 'Anterior', start: now - 1000, end: now },
+    { title: 'Agora', start: now }, { title: 'Agora', start: now, desc: 'Resumo' },
+    { title: 'Inválido', start: now + 3000, end: now + 2000 },
+    { title: 'Próximo', start: now + 1000, end: now + 3000 },
+  ];
+  const guide = guideWindow(rows, now);
+  assert.deepEqual(guide.map(e => e.title), ['Agora', 'Próximo', 'Último']);
+  assert.equal(nowPlaying(guide, now).desc, 'Resumo');
+  assert.equal(nowPlaying(guideWindow(guide, now + 1000), now + 1000).title, 'Próximo');
+  assert.deepEqual(guideWindow([{ title: 'Resumo' }], now), [{ title: 'Resumo' }]);
+});
+
+test('aceita backdrop e fanart do painel, inclusive arrays em texto, sem links inválidos ou com login', () => {
+  const client = make();
+  const metadata = client.metadata({
+    backdrop_path: JSON.stringify(['javascript:alert(1)', 'https://img.test/1.jpg', 'https://img.test/1.jpg']),
+    fanart: ['https://img.test/?password=teste', '/alternativa.jpg'],
+  });
+  assert.equal(metadata.backdrop, 'https://img.test/1.jpg');
+  assert.deepEqual(metadata.altBackdrops, ['https://painel.test:8443/alternativa.jpg']);
+  assert.equal(client.metadata({ backdrop_path: [], fanart: '/fundo.jpg' }).backdrop, 'https://painel.test:8443/fundo.jpg');
 });

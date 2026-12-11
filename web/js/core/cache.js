@@ -33,8 +33,10 @@ function transact(db, mode, apply) {
   });
 }
 
-export const CATALOG_TTL = 24 * 60 * 60 * 1000;
+export const DAY = 24 * 60 * 60 * 1000;
+export const CATALOG_TTL = 3 * DAY;
 export const EPG_TTL = 5 * 60 * 1000;
+export const EPG_WINDOW = 3 * DAY;
 
 export function fresh(timestamp, ttl, now = Date.now()) {
   return Number.isFinite(timestamp) && timestamp <= now && now - timestamp < ttl;

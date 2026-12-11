@@ -1,3 +1,5 @@
+import { DAY, EPG_WINDOW } from '../core/cache.js';
+
 /** Normalização do player_api.php. Nada de corpo, URL ou erro bruto nos diagnósticos. */
 const MESSAGES = {
   url: 'Informe um host válido ou a URL HTTP/HTTPS do painel Xtream Codes.',
@@ -86,6 +88,39 @@ function epgText(raw) {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     return /[\x00-\x08\x0e-\x1f\x7f]/.test(text) ? value : clean(text);
   } catch { return value; } // título em texto, não base64
+}
+
+// A janela é móvel. Também é aplicada na leitura de um guia salvo/offline.
+export function guideWindow(entries, now = Date.now()) {
+  const limit = now + EPG_WINDOW;
+  const programs = new Map();
+  let incomplete;
+  for (const entry of entries) {
+    if (!entry?.title) continue;
+    const { start, end, title } = entry;
+    if ((end && end <= now) || start >= limit || (start && end && end <= start)) continue;
+    // Sem início não há como ordenar uma atração futura. Aceitar no máximo
+    // uma como resumo se o painel não enviou o horário do programa atual.
+    if (!start) {
+      if (!incomplete && (!end || end <= limit)) incomplete = entry;
+      continue;
+    }
+    if (!end && start < now - DAY) continue;
+    const saved = programs.get(start);
+    if (!saved) programs.set(start, entry);
+    else if (title === saved.title) programs.set(start, {
+      ...saved, end: saved.end || end, desc: saved.desc || entry.desc,
+    });
+  }
+  const upcoming = [];
+  let current;
+  for (const row of programs.values()) {
+    if (row.start > now) upcoming.push(row);
+    else if (!current || row.start > current.start) current = row;
+  }
+  upcoming.sort((a, b) => a.start - b.start);
+  if (current || incomplete) upcoming.unshift(current || incomplete);
+  return upcoming;
 }
 
 export function nowPlaying(entries, now = Date.now()) {
@@ -227,17 +262,37 @@ export class XtreamClient {
     if (!data?.epg_listings) return [];
     return rows(data.epg_listings).filter(Boolean).map(e => ({
       title: epgText(e.title), desc: epgText(e.description),
-      start: epoch(e.start_timestamp) || panelDate(e.start, this.offset),
-      end: epoch(e.stop_timestamp || e.end_timestamp) || panelDate(e.end || e.stop, this.offset),
+      start: epoch(e.start_timestamp) || epoch(e.start) || panelDate(e.start, this.offset),
+      end: epoch(e.stop_timestamp) || epoch(e.end_timestamp) || epoch(e.end || e.stop) || panelDate(e.end || e.stop, this.offset),
     })).filter(e => e.title).sort((a, b) => a.start - b.start);
   }
 
+  // A arte já vem do painel: pode ser URL, array ou um array em texto.
+  // Manter alternativas para quando a primeira imagem não estiver mais no ar.
+  backdrops(row) {
+    const choices = [];
+    for (let value of [row.backdrop_path, row.backdrop, row.fanart, row.fanart_path, row.background_image]) {
+      if (!value) continue;
+      if (typeof value === 'string' && value.trimStart().startsWith('[')) {
+        try { value = JSON.parse(value); } catch { continue; }
+      }
+      for (const src of Array.isArray(value) ? value : [value]) {
+        if (!src || src === '0') continue;
+        const url = this.image(src);
+        if (url && !choices.includes(url)) choices.push(url);
+        if (choices.length === 3) return choices;
+      }
+    }
+    return choices;
+  }
+
   metadata(row) {
+    const [backdrop, ...alternatives] = this.backdrops(row);
     const date = clean(row.year || row.releaseDate || row.releasedate || row.release_date);
     const data = {
       title: clean(row.name || row.title),
       poster: this.image(row.cover_big || row.movie_image || row.cover || row.stream_icon),
-      backdrop: this.image(row.backdrop_path || row.backdrop),
+      backdrop, altBackdrops: alternatives.length ? alternatives : null,
       plot: clean(row.plot || row.description),
       year: date.match(/\b(?:19|20)\d\d\b/)?.[0],
       genre: clean(row.genre), duration: clean(row.duration), cert: clean(row.certification || row.age),

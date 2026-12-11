@@ -74,6 +74,7 @@ export const store = {
     return on;
   },
 
+  get channelHistory() { return this.history.filter(entry => entry.kind === 'live'); },
   addHistory(entry) {
     const rest = this.history.filter(h => h.key !== entry.key);
     this.history = [{ ...entry, ts: Date.now() }, ...rest].slice(0, 24);

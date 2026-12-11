@@ -3,6 +3,7 @@ import { h, icon } from '../core/dom.js';
 import { router } from '../core/router.js';
 import { XtreamError } from '../api/xtream.js';
 import { toast } from '../ui/toast.js';
+import { loadingScreen } from '../ui/states.js';
 
 /**
  * Tela de login Xtream Codes.
@@ -10,6 +11,7 @@ import { toast } from '../ui/toast.js';
  * O botão de demonstração libera o catálogo local sem credenciais.
  */
 export function renderLogin(initialError = '') {
+  const login = h('div', { class: 'login' });
   const urlInput = h('input', { type: 'text', focusable: true, placeholder: 'https://example.com:443', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'none' });
   const userInput = h('input', { type: 'text', focusable: true, placeholder: 'Usuário', spellcheck: 'false', autocomplete: 'username', autocapitalize: 'none' });
   const passInput = h('input', { type: 'password', focusable: true, placeholder: 'Senha', autocomplete: 'current-password' });
@@ -28,8 +30,8 @@ export function renderLogin(initialError = '') {
   async function connect(session) {
     if (btn.disabled) return;
     btn.disabled = demo.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span>';
-    showMsg(session.demo ? 'Abrindo demonstração…' : 'Conectando ao painel…', 'ok');
+    const loading = loadingScreen(session.demo ? 'Abrindo demonstração…' : 'Carregando playlist…');
+    login.replaceWith(loading);
     try {
       await loadCatalog(session);
       passInput.value = '';
@@ -38,7 +40,8 @@ export function renderLogin(initialError = '') {
     } catch (err) {
       showMsg(err instanceof XtreamError ? err.message : 'Não foi possível entrar. Confira os dados e tente novamente.');
       btn.disabled = demo.disabled = false;
-      btn.textContent = 'ENTRAR';
+      loading.replaceWith(login);
+      btn.focus({ preventScroll: true });
     }
   }
 
@@ -74,11 +77,11 @@ export function renderLogin(initialError = '') {
     form,
     h('div', { class: 'login-foot' },
       demo,
-      h('span', { class: 'login-link', style: { textDecoration: 'none', cursor: 'default' } }, 'v1.1.0')),
+      h('span', { class: 'login-link', style: { textDecoration: 'none', cursor: 'default' } }, 'v1.1.1')),
     h('p', { class: 'login-note' }, 'Use o host ou a URL do painel Xtream Codes. Prefira HTTPS. A sessão fica neste aparelho ou, na web, nesta aba.'));
 
-  const el = h('div', { class: 'screen' },
-    h('div', { class: 'login' }, card));
+  login.appendChild(card);
+  const el = h('div', { class: 'screen' }, login);
 
   requestAnimationFrame(() => urlInput.focus());
   return el;

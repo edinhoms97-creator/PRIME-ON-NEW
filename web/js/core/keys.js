@@ -70,7 +70,69 @@ function focusEl(node, { scroll = true } = {}) {
   }
 }
 
+// Um único gesto por vez, inclusive nas grades montadas sob demanda. O clique
+// curto do ponteiro permanece nativo; Enter só ativa esses botões ao soltar.
+function initLongPress() {
+  let press;
+  let skipClick = false;
+  function cancel() {
+    clearTimeout(press?.timer);
+    press = null;
+  }
+  function start(target, source) {
+    cancel();
+    press = source;
+    press.timer = setTimeout(() => {
+      if (!target.isConnected || document.hidden || (press.key && press.key !== document.activeElement)) return cancel();
+      press.held = true;
+      if (!press.key) skipClick = true;
+      target.dispatchEvent(new Event('hold'));
+    }, 550);
+  }
+  addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.key !== 'Enter') return;
+    const key = document.activeElement;
+    const target = key?.closest('[data-hold]');
+    if (!target && !press?.key) return;
+    e.preventDefault();
+    if (!e.repeat && !press?.key) start(target, { key });
+  });
+  addEventListener('keyup', e => {
+    if (e.key !== 'Enter' || !press?.key) return;
+    e.preventDefault();
+    const { key, held } = press;
+    cancel();
+    if (!held && key.isConnected && key === document.activeElement) key.click();
+  });
+  addEventListener('pointerdown', e => {
+    cancel();
+    skipClick = false;
+    const target = e.target.closest?.('[data-hold]');
+    if (target && e.isPrimary && e.button === 0) start(target, { id: e.pointerId, x: e.clientX, y: e.clientY });
+  }, true);
+  function drag() {
+    if (press && !press.key) { skipClick = true; cancel(); }
+  }
+  addEventListener('pointermove', e => {
+    if (press && press.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 12) drag();
+  }, true);
+  addEventListener('scroll', drag, true);
+  addEventListener('pointercancel', drag, true);
+  addEventListener('pointerup', e => { if (press?.id === e.pointerId) cancel(); }, true);
+  addEventListener('contextmenu', e => { if (e.target.closest?.('[data-hold]')) e.preventDefault(); });
+  // O WebView pode sintetizar o clique sobre outro card, se o original saiu da lista.
+  addEventListener('click', e => {
+    if (!skipClick || !e.detail) return;
+    skipClick = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  addEventListener('blur', cancel);
+  document.addEventListener('visibilitychange', cancel);
+}
+
 export function initKeyboard({ onEscape, onEnter } = {}) {
+  initLongPress();
   addEventListener('keydown', (e) => {
     if (e.defaultPrevented) return;
     const dir = ARROWS[e.key];
