@@ -11,6 +11,7 @@ android {
         targetSdk 35
         versionCode 2
         versionName '1.1.0'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     buildTypes {
         debug {
@@ -20,6 +21,7 @@ android {
         }
     }
     sourceSets.main.assets.srcDir rootProject.file('build/assets')
+    sourceSets.androidTest.assets.srcDir rootProject.file('build/test-media')
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -35,3 +37,10 @@ def buildWeb = tasks.register('buildWeb', Exec) {
 }
 
 tasks.named('preBuild').configure { dependsOn buildWeb }
+
+// Apenas no APK de instrumentação. A aplicação não leva servidor nem mídia de teste.
+dependencies {
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
+}

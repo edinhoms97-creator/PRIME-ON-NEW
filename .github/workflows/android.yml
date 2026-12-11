@@ -61,3 +61,41 @@ jobs:
           sudo apt-get install -y ffmpeg
           npx playwright install --with-deps chromium
       - run: npm run test:ui
+
+  device:
+    name: Reprodução no Android 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+      - run: npm ci
+      - name: Vídeo de teste e acesso do runner à virtualização
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          sudo chown "$USER" /dev/kvm
+      - name: Instalar APK e testar WebView, Xtream, Keystore e vídeo nativo
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          ram-size: 2048M
+          script: ./scripts/test-device.sh
+      - name: Diagnóstico de falhas no dispositivo
+        if: failure()
+        run: |
+          if [ -e build/device.log ]; then
+            grep -E 'error:|^> | FAILED|AssertionError|Exception:' build/device.log | tail -12 | cut -c 1-240 | sed 's/^/::error::/' || true
+          fi
