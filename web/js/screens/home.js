@@ -1,104 +1,134 @@
-import { h, icon } from '../core/dom.js';
+import { getProvider } from '../api/provider.js';
+import { nowPlaying } from '../api/xtream.js';
+import { h, icon, clear } from '../core/dom.js';
 import { router } from '../core/router.js';
 import { store } from '../core/store.js';
-import { tileCard, histCard } from '../ui/cards.js';
-import { openPlayer } from '../ui/player.js';
+import { artwork, tileCard, histCard } from '../ui/cards.js';
+import { playTitle } from '../ui/playback.js';
+import { isPlayerOpen } from '../ui/player.js';
+import { isSearchOpen } from '../ui/search.js';
 import { buildScreen, attachScrollHeader } from '../ui/shell.js';
 
-/**
- * Home: hero rotativo + carrosséis "Em alta" e "Histórico".
- */
-export function renderHome() {
-  const cat = store.catalog || {};
-  const featured = (cat.featured || []).length ? cat.featured : [];
-  const trending = cat.trending || [];
-
-  const hero = h('section', { class: 'hero' });
-  const dots = h('div', { class: 'hero-dots' });
+function heroBanner(featured) {
+  const provider = getProvider();
+  const media = h('div', { class: 'hero-media' });
+  const badge = h('div', { class: 'badge hero-badge' });
+  const title = h('h1', { class: 'hero-title' });
+  const meta = h('div', { class: 'hero-meta' });
+  const plot = h('p', { class: 'hero-plot' });
+  const dots = h('div', { class: 'hero-dots', role: 'group', 'aria-label': 'Escolher destaque' });
   let index = 0;
-  let timer = null;
+  let generation = 0;
+  let timer;
+  let item;
+  const hero = h('section', { class: 'hero', 'aria-label': 'Destaques' },
+    media, h('div', { class: 'hero-shade' }),
+    h('div', { class: 'hero-content' }, badge, title, meta, plot,
+      h('div', { class: 'hero-actions' },
+        h('button', { class: 'btn btn-primary', focusable: true, onClick: () => playTitle(item.kind, item, hero) },
+          h('span', { html: icon('play') }), 'Assistir'),
+        h('button', { class: 'btn btn-ghost', focusable: true, onClick: () => router.go(`detalhe/${item.kind}/${item.id}`) },
+          h('span', { html: icon('info') }), 'Mais informações'))), dots);
 
-  const paint = () => {
-    const item = featured[index];
-    hero.innerHTML = '';
-    hero.append(
-      h('div', { class: 'hero-media' }, h('img', { src: item.backdrop || item.poster, alt: '' })),
-      h('div', { class: 'hero-shade' }),
-      h('div', { class: 'hero-content' },
-        h('div', { class: `badge ${item.badge === 'FILME ORIGINAL' ? 'badge-outline' : ''} hero-badge` }, item.badge || 'DESTAQUE'),
-        h('h1', { class: 'hero-title' }, item.title),
-        h('div', { class: 'hero-meta' },
-          item.year ? h('span', {}, item.year) : null,
-          item.year ? h('span', { class: 'sep' }, '•') : null,
-          h('span', { class: 'cert' }, item.cert || '14+'),
-          h('span', { class: 'sep' }, '•'),
-          h('span', {}, item.duration || '1h 45min'),
-          h('span', { class: 'sep' }, '•'),
-          h('span', {}, item.genre || 'Drama')),
-        h('p', { class: 'hero-plot' }, item.plot),
-        h('div', { class: 'hero-actions' },
-          h('button', { class: 'btn btn-primary', focusable: true, onClick: () => playFeatured(item) },
-            h('span', { html: icon('play') }), 'Assistir'),
-          h('button', { class: 'btn btn-ghost', focusable: true, onClick: () => router.go(`detalhe/${item.kind}/${item.id}`) },
-            h('span', { html: icon('info') }), 'Mais informações'))));
+  function paint(next) {
+    const live = next.kind === 'live';
+    const seasons = next.seasons?.length;
+    const duration = next.duration || (seasons ? `${seasons} temporada${seasons > 1 ? 's' : ''}` : '');
+    const parts = live ? [`Canal ${String(next.num).padStart(3, '0')}`, next.epg?.title]
+      : [next.year, next.cert, duration, next.genre, !next.cert && next.rating ? `★ ${Number(next.rating).toFixed(1)}` : ''];
+    badge.textContent = next.badge || (live ? 'AO VIVO' : next.kind === 'series' ? 'SÉRIE' : 'FILME');
+    badge.classList.toggle('badge-outline', next.badge === 'FILME ORIGINAL');
+    title.textContent = next.title;
+    title.title = next.title;
+    clear(meta);
+    parts.filter(Boolean).forEach((part, i) => {
+      if (i) meta.appendChild(h('span', { class: 'sep' }, '•'));
+      meta.appendChild(h('span', { class: part === next.cert ? 'cert' : 'truncate' }, part));
+    });
+    plot.textContent = live ? next.epg?.desc || 'Programação ao vivo' : next.plot || 'Sinopse não disponível para este título.';
+    if (!item || next.key !== item.key || next.backdrop !== item.backdrop || next.poster !== item.poster) {
+      clear(media);
+      const fallback = './assets/img/hero.jpg';
+      media.appendChild(artwork(live ? [fallback] : [next.backdrop, next.poster, fallback], '', true));
+    }
+    item = next;
+  }
 
-    dots.innerHTML = '';
-    featured.forEach((_, i) => dots.appendChild(h('button', {
-      class: i === index ? 'is-active' : '', 'aria-label': `Destaque ${i + 1}`,
-      onClick: () => { index = i; paint(); restart(); },
-    })));
-    hero.appendChild(dots);
-  };
+  async function select(position) {
+    if (hero.hasAttribute('aria-busy')) return;
+    clearTimeout(timer);
+    const turn = ++generation;
+    index = position;
+    const selected = featured[index];
+    paint(selected);
+    [...dots.children].forEach((button, i) => {
+      button.classList.toggle('is-active', i === index);
+      button.setAttribute('aria-pressed', String(i === index));
+    });
+    if (featured.length > 1) schedule();
+    if (provider.kind === 'demo') return;
+    try {
+      const extra = selected.kind === 'live'
+        ? { epg: nowPlaying(await provider.epg(selected.id)) }
+        : await provider.detail(selected.kind, selected.id);
+      // Uma resposta de outro slide (ou de uma tela fechada) não pode
+      // trocar o id usado pelo botão Assistir.
+      if (turn === generation && hero.isConnected) paint({ ...selected, ...extra });
+    } catch { /* o resumo do catálogo continua navegável */ }
+  }
 
-  const restart = () => {
-    clearInterval(timer);
-    timer = setInterval(() => { index = (index + 1) % Math.max(1, featured.length); paint(); }, 9000);
-  };
+  function schedule() {
+    timer = setTimeout(() => {
+      if (document.hidden || isPlayerOpen() || isSearchOpen() || document.querySelector('.menu') ||
+          hero.hasAttribute('aria-busy') || hero.getBoundingClientRect().bottom < 0) schedule();
+      else select((index + 1) % featured.length);
+    }, 9000);
+  }
 
-  if (featured.length) { paint(); restart(); }
+  featured.forEach((entry, i) => dots.appendChild(h('button', {
+    focusable: true, 'aria-label': `Destaque ${i + 1}: ${entry.title}`,
+    onClick: () => select(i),
+    onKeydown: e => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const next = (i + (e.key === 'ArrowRight' ? 1 : -1) + featured.length) % featured.length;
+      dots.children[next].focus();
+      select(next);
+    },
+  })));
+  select(0);
+  hero.__destroy = () => { generation++; clearTimeout(timer); };
+  return hero;
+}
 
-  const railEmAlta = h('section', { class: 'rail-section' },
-    h('div', { class: 'section-head' },
-      h('h2', { class: 'section-title' }, 'Em alta'),
-      h('a', { class: 'section-link', href: '#/filmes' }, 'Ver tudo', h('span', { html: icon('chevronRight') }))),
-    h('div', { class: 'rail' },
-      trending.map((it) => tileCard(it, { onOpen: (x) => router.go(`detalhe/${x.kind}/${x.id}`) }))));
+function railHeader(title, target) {
+  return h('div', { class: 'section-head' },
+    h('h2', { class: 'section-title' }, title),
+    target ? h('a', { class: 'section-link', href: `#/${target}`, focusable: true }, 'Ver tudo', h('span', { html: icon('chevronRight') })) : null);
+}
 
-  const history = store.history || [];
-  const railHist = h('section', { class: 'rail-section' },
-    h('div', { class: 'section-head' },
-      h('h2', { class: 'section-title' }, 'Histórico'),
-      history.length ? h('a', { class: 'section-link', href: '#/watchlist' }, 'Ver tudo', h('span', { html: icon('chevronRight') })) : null),
-    history.length
-      ? h('div', { class: 'rail' }, history.slice(0, 10).map((entry) => histCard(entry, { onOpen: (e2) => openHistory(e2) })))
-      : h('p', { class: 'rail-more', style: { padding: '.4rem 0 1rem' } }, 'O que você assistir aparece aqui.'));
-
-  const body = h('div', { class: 'shell-body shell-body--flush' }, hero,
-    h('div', { class: 'body-rails' }, railEmAlta, railHist));
-
+export function renderHome() {
+  const { featured, trending } = store.catalog;
+  const hero = featured.length ? heroBanner(featured) : null;
+  const openInfo = item => router.go(`detalhe/${item.kind}/${item.id}`);
+  const target = { live: 'tv', series: 'series', vod: 'filmes' }[trending[0]?.kind];
+  const rail = h('section', { class: 'rail-section' }, railHeader('Em alta', target),
+    h('div', { class: 'rail' }, trending.map(it => tileCard(it, { onOpen: openInfo }))));
+  const history = h('section', { class: 'rail-section' });
+  function paintHistory() {
+    clear(history);
+    history.append(railHeader('Histórico', store.history.length ? 'watchlist' : null),
+      store.history.length
+        ? h('div', { class: 'rail' }, store.history.slice(0, 10).map(entry => histCard(entry, { onOpen: openInfo })))
+        : h('p', { class: 'rail-more', style: { padding: '.4rem 0 1rem' } }, 'O que você assistir aparece aqui.'));
+  }
+  paintHistory();
+  const body = h('div', { class: 'shell-body shell-body--flush' }, hero, h('div', { class: 'body-rails' }, rail, history));
   const el = buildScreen({ active: 'home', body, flush: true });
-  el.querySelector('.shell')?.classList.add('shell--home');
+  el.querySelector('.shell').classList.add('shell--home');
   attachScrollHeader(el);
-  el.__destroy = () => clearInterval(timer);
-
+  const off = store.subscribe(reason => { if (reason === 'player:closed') paintHistory(); });
+  el.__destroy = () => { hero?.__destroy(); off(); };
   requestAnimationFrame(() => el.querySelector('.hero-actions .btn')?.focus({ preventScroll: true }));
   return el;
-}
-
-function playFeatured(item) {
-  openPlayer({
-    kind: item.kind === 'series' ? 'episode' : 'vod',
-    key: item.key,
-    item,
-    title: item.title,
-    subtitle: `${item.year || ''} • ${item.genre || ''}`.replace(/^ • /, ''),
-    logo: null, backdrop: item.backdrop || item.poster,
-    url: null,
-    duration: item.duration,
-  });
-}
-
-function openHistory(entry) {
-  if (entry.kind === 'live') router.go(`detalhe/live/${entry.id}`);
-  else router.go(`detalhe/${entry.kind}/${entry.id}`);
 }

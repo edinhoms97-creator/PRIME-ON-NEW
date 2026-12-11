@@ -141,8 +141,8 @@ const movies = [
     'Dois desconhecidos dividem o último apartamento disponível em uma cidade que já não tem mais nada.', '1h 42min', true),
 ];
 
-// os pôsteres recortados das referências já trazem badge IMDb e título na arte
-movies.forEach((m) => { if (/\/poster-(sombra-da-noite|horizonte|o-confronto|silencio-absoluto|fragmentos|velocidade-maxima|o-circulo|ultimo-suspiro)\.jpg/.test(m.poster)) m.baked = true; });
+// Os pôsteres de exemplo já trazem o título na arte.
+movies.forEach(m => { m.baked = true; });
 
 /* -------------------------------------------------------------- séries --- */
 const seriesCategories = [
@@ -181,7 +181,7 @@ function makeEpisodes(seriesId, seasons, perSeason) {
 const S = (id, title, poster, year, rating, genre, catId, plot, seasons, perSeason = 8, launch = false) => ({
   id: String(id), title, poster: IMG + poster, backdrop: '', plot, year, rating, genre, catId,
   lastModified: null, launch, seasons: Array.from({ length: seasons }, (_, i) => i + 1),
-  episodes: makeEpisodes(id, seasons, perSeason).map((e) => ({ ...e, still: IMG + poster.replace('poster-', 'still-').replace('.jpg', '') + '.jpg' })),
+  episodes: makeEpisodes(id, seasons, perSeason).map((e) => ({ ...e, still: IMG + poster.replace('poster-', 'still-').replace('gen-series-', 'still-gen-') })),
 });
 
 const series = [
@@ -241,9 +241,9 @@ series.forEach((s) => { if (/\/poster-/.test(s.poster)) s.baked = true; });
 /* ------------------------------------------------------------- especiais -- */
 const featured = [
   {
-    key: 'vod:102',
+    key: 'vod:129',
     kind: 'vod',
-    id: '102',
+    id: '129',
     badge: 'FILME ORIGINAL',
     title: 'O ÚLTIMO IMPÉRIO',
     year: '2024',
@@ -252,7 +252,7 @@ const featured = [
     genre: 'Ficção Científica / Drama',
     plot: 'Em um futuro distante, a descoberta de uma antiga tecnologia muda para sempre o destino da humanidade.',
     backdrop: IMG + 'hero.jpg',
-    poster: IMG + 'poster-horizonte.jpg',
+    poster: IMG + 'hero.jpg',
   },
   {
     key: 'vod:101',
@@ -297,6 +297,9 @@ const featured = [
     poster: IMG + 'poster-o-confronto.jpg',
   },
 ];
+
+// O destaque principal é um título próprio, não o id de Horizonte.
+movies.push({ ...featured[0], catId: 'scifi', launch: true });
 
 const trending = ['sombras-da-noite', 'a-ultima-jornada', 'fora-da-lei', 'conexao', 'terra-gelida', 'o-resgate'];
 const trendingItems = trending.map((slug, i) => ({

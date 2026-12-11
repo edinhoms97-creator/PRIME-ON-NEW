@@ -5,6 +5,7 @@
 const routes = new Set();
 let onChange = null;
 let current = null;
+let previous = null;
 
 export const router = {
   add(name) { routes.add(name); return this; },
@@ -31,6 +32,7 @@ export const router = {
 
   resolve() {
     const route = this.parse();
+    previous = current;
     current = route;
     if (!routes.has(route.name)) { location.hash = '#/home'; return; }
     onChange?.(route);
@@ -43,6 +45,7 @@ export const router = {
     if (replace) this.resolve();
   },
 
+  get previous() { return previous; },
   get current() { return current; },
   is(name) { return current?.name === name; },
 };

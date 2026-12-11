@@ -164,3 +164,6 @@ ul{margin:0;padding:0;list-style:none}
 
 .fade-in{animation:fadeIn var(--t-slow) var(--ease-out) both}
 @keyframes fadeIn{from{opacity:0;transform:translateY(.5rem)}to{opacity:1;transform:none}}
+
+.brand.is-focus,.header-tools .is-focus,.login-link.is-focus,.section-link.is-focus,.login-btn.is-focus{box-shadow:var(--focus-glow)}
+.shell-body{scroll-padding-top:var(--header-h)}

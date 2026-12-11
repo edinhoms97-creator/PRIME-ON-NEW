@@ -2,69 +2,60 @@ import { listFor } from '../api/provider.js';
 import { h } from '../core/dom.js';
 import { router } from '../core/router.js';
 import { store } from '../core/store.js';
-import { posterCard } from '../ui/cards.js';
+import { mediaGrid, disposeGrids } from '../ui/grid.js';
+import { playChannel } from '../ui/playback.js';
 import { buildScreen, attachScrollHeader } from '../ui/shell.js';
 import { renderSidebar, keepCountsFresh } from '../ui/sidebar.js';
 import { emptyState } from '../ui/states.js';
 
-/**
- * Filmes e Séries: mesma tela, muda o tipo de catálogo.
- * Sidebar com contadores (entre parênteses) + grade de pôsteres.
- */
+/** A mesma base de grade mantém TV, filmes e séries alinhados. */
 export function renderCatalog(route, kind) {
-  const isSeries = kind === 'series';
-  let activeCat = route.arg || 'all';
-
+  const live = kind === 'live';
+  const categories = store.catalog[kind].categories;
+  let activeCat = categories.some(c => c.id === route.arg) ? route.arg : 'all';
   const main = h('div', { class: 'catalog-main' });
-  const sidebar = h('div', { class: 'sidebar-wrap' });
 
-  const pageLabel = () => {
-    const c = store.catalog?.[kind]?.categories?.find((x) => x.id === activeCat);
-    return c?.name || (isSeries ? 'TODAS AS SÉRIES' : 'TODOS OS FILMES');
-  };
-
-  const paintGrid = () => {
+  function paintGrid() {
+    disposeGrids(main);
     main.innerHTML = '';
+    main.scrollTop = 0;
     const items = listFor(kind, activeCat);
-    if (isSeries) {
+    const category = categories.find(c => c.id === activeCat)?.name;
+    if (live) {
+      main.appendChild(h('div', { class: 'catalog-tools', style: { padding: '.2rem 0 .9rem' } },
+        h('span', { class: 'truncate' }, `${category} · ${items.length} canais`)));
+    } else if (kind === 'series') {
       main.appendChild(h('div', { class: 'catalog-head' },
-        h('div', { class: 'catalog-title' }, pageLabel()),
-        h('div', { class: 'catalog-tools' },
-          h('span', {}, `${items.length.toLocaleString('pt-BR')} séries`))));
+        h('div', { class: 'catalog-title truncate' }, category),
+        h('div', { class: 'catalog-tools' }, `${items.length.toLocaleString('pt-BR')} séries`)));
     }
-
     if (!items.length) {
-      main.appendChild(emptyState(
-        activeCat === 'watchlist' ? 'Sua Watch List está vazia' : 'Nada nesta categoria',
-        activeCat === 'watchlist'
-          ? 'Use o ícone + nos pôsteres para montar sua lista.'
-          : 'Escolha outra categoria ou tente novamente mais tarde.'));
+      main.appendChild(emptyState(live ? 'Nenhum canal nesta categoria' : 'Nada nesta categoria',
+        activeCat === 'watchlist' || activeCat === 'fav' ? 'Use o ícone + nos cards para montar sua lista.' : 'Escolha outra categoria ou atualize a playlist no perfil.'));
       return;
     }
-
-    main.appendChild(h('div', { class: `grid grid-posters poster-${isSeries ? 'series' : 'movies'}` },
-      items.map((it) => posterCard(it, { kind, showLabel: isSeries, onOpen: (x) => router.go(`detalhe/${kind}/${x.id}`) }))));
-  };
-
-  const paintSidebar = () => {
-    sidebar.innerHTML = '';
-    sidebar.appendChild(renderSidebar({
-      kind, activeId: activeCat, parentheses: true,
-      onSelect: (id) => { activeCat = id; paintSidebar(); paintGrid(); },
+    main.appendChild(mediaGrid(kind, items, item => {
+      if (live) playChannel(item, items);
+      else router.go(`detalhe/${kind}/${item.id}`);
     }));
-  };
+  }
 
-  paintSidebar();
-  paintGrid();
-
-  const body = h('div', { class: 'shell-body shell-body--split' }, sidebar, main);
-  const el = buildScreen({ active: isSeries ? 'series' : 'filmes', body });
-  attachScrollHeader(el);
-
-  const off = keepCountsFresh({
-    el: sidebar, kind, getActive: () => activeCat, repaint: () => paintGrid(), parentheses: true,
+  const sidebar = renderSidebar({
+    kind, activeId: activeCat, parentheses: !live,
+    onSelect: id => {
+      activeCat = id;
+      route.arg = id;
+      history.replaceState(null, '', `#/${route.name}/${id}`);
+      paintGrid();
+    },
   });
-  el.__destroy = () => off();
-  requestAnimationFrame(() => el.querySelector('.poster-card')?.focus({ preventScroll: true }));
+  paintGrid();
+  const body = h('div', { class: 'shell-body shell-body--split' }, sidebar, main);
+  const el = buildScreen({ active: route.name, body });
+  attachScrollHeader(el);
+  el.__destroy = keepCountsFresh({
+    el: sidebar, kind, getActive: () => activeCat, repaint: paintGrid, parentheses: !live,
+  });
+  requestAnimationFrame(() => main.querySelector('.grid button')?.focus({ preventScroll: true }));
   return el;
 }

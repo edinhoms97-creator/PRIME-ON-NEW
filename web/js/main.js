@@ -7,9 +7,9 @@ import { store } from './core/store.js';
 import { renderCatalog } from './screens/catalog.js';
 import { renderDetail } from './screens/detail.js';
 import { renderHome } from './screens/home.js';
-import { renderNew, renderWatchlist } from './screens/list.js';
+import { renderList } from './screens/list.js';
 import { renderLogin } from './screens/login.js';
-import { renderTV } from './screens/tv.js';
+import { disposeGrids } from './ui/grid.js';
 import { closeMenus } from './ui/header.js';
 import { isPlayerOpen, closePlayer } from './ui/player.js';
 import { isSearchOpen, closeSearch, openSearch } from './ui/search.js';
@@ -25,6 +25,7 @@ let mounted = null;
 
 /* ------------------------------------------------------------- bootstrap -- */
 function mount(node) {
+  disposeGrids(screenEl);
   mounted?.__destroy?.();
   clear(screenEl);
   screenEl.appendChild(node);
@@ -43,11 +44,11 @@ function loadingScreen(text = 'Conectando ao painel…') {
 
 const ROUTES = {
   home: () => renderHome(),
-  tv: (r) => renderTV(r),
+  tv: (r) => renderCatalog(r, 'live'),
   filmes: (r) => renderCatalog(r, 'vod'),
   series: (r) => renderCatalog(r, 'series'),
-  novos: () => renderNew(),
-  watchlist: () => renderWatchlist(),
+  novos: renderList,
+  watchlist: renderList,
   detalhe: (r) => renderDetail(r),
 };
 
@@ -135,6 +136,11 @@ addEventListener('keydown', (e) => {
   const t = document.activeElement;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
   if (!store.catalog || isPlayerOpen() || isSearchOpen()) return;
+  if (e.key.toLowerCase() === 'i' && t?.matches('.ch-card')) {
+    e.preventDefault();
+    router.go(`detalhe/live/${t.dataset.key.slice(5)}`);
+    return;
+  }
   if (e.key === '/' || (e.key.length === 1 && /[a-zA-Z0-9]/.test(e.key))) {
     e.preventDefault();
     openSearch({ initial: e.key === '/' ? '' : e.key });

@@ -48,6 +48,9 @@
   --shell-x:2.75rem;
   --gutter:1.25rem;
   --sidebar-w:19.9rem;
+  --card-ratio:187/218;
+  --card-columns:5;
+  --card-width:calc((100vw - var(--sidebar-w) - var(--shell-x) - .5rem + var(--gutter)) / var(--card-columns) - var(--gutter));
 
   /* motion */
   --ease:cubic-bezier(.22,.61,.36,1);

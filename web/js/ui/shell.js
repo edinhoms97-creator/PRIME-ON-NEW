@@ -8,13 +8,6 @@ import { toast } from './toast.js';
 
 /** Estrutura comum das telas: atmosfera + header + conteúdo. */
 
-function openSearchOverlay() {
-  openSearch({
-    onPickChannel: (ch) => { router.go(`detalhe/live/${ch.id}`); },
-    onPickTitle: (kind, item) => { router.go(`detalhe/${kind}/${item.id}`); },
-  });
-}
-
 function logout() {
   endSession();
   closeSearch();
@@ -26,7 +19,7 @@ export function buildScreen({ active = 'home', body, flush = false } = {}) {
   const header = renderHeader({
     active,
     user: store.catalog?.user,
-    onSearch: openSearchOverlay,
+    onSearch: openSearch,
     onLogout: logout,
   });
 

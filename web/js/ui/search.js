@@ -1,18 +1,21 @@
 import { store } from '../core/store.js';
 import { searchAll } from '../api/provider.js';
 import { h, icon, debounce } from '../core/dom.js';
-import { channelCard, posterCard } from './cards.js';
+import { mediaGrid, disposeGrids } from './grid.js';
+import { router } from '../core/router.js';
 import { emptyState } from './states.js';
 
 let overlay = null;
 
-export function openSearch({ initial = '', onPickChannel, onPickTitle } = {}) {
+export function openSearch({ initial = '' } = {}) {
   closeSearch();
 
   const input = h('input', { type: 'text', placeholder: 'Busque por canal, filme ou série', value: initial, autofocus: true });
   const body = h('div', { class: 'search-body' });
 
   const run = debounce(() => {
+    if (!body.isConnected) return;
+    disposeGrids(body);
     const q = input.value.trim();
     body.innerHTML = '';
     if (!q) {
@@ -25,20 +28,11 @@ export function openSearch({ initial = '', onPickChannel, onPickTitle } = {}) {
       body.appendChild(emptyState('Nenhum resultado', `Nada encontrado para “${q}”. Tente outro termo.`));
       return;
     }
-    if (res.live.length) {
+    for (const [kind, label] of [['live', 'Canais'], ['vod', 'Filmes'], ['series', 'Séries']]) {
+      if (!res[kind].length) continue;
       body.appendChild(h('div', { class: 'search-group' },
-        h('div', { class: 'search-hint' }, 'Canais', h('span', { class: 'search-count' }, `${res.live.length}`)),
-        h('div', { class: 'search-row' }, res.live.map((c) => channelCard(c, { onOpen: (ch) => { closeSearch(); onPickChannel?.(ch); } })))));
-    }
-    if (res.vod.length) {
-      body.appendChild(h('div', { class: 'search-group' },
-        h('div', { class: 'search-hint' }, 'Filmes', h('span', { class: 'search-count' }, `${res.vod.length}`)),
-        h('div', { class: 'search-row' }, res.vod.map((m) => posterCard(m, { kind: 'vod', onOpen: (it) => { closeSearch(); onPickTitle?.('vod', it); } })))));
-    }
-    if (res.series.length) {
-      body.appendChild(h('div', { class: 'search-group' },
-        h('div', { class: 'search-hint' }, 'Séries', h('span', { class: 'search-count' }, `${res.series.length}`)),
-        h('div', { class: 'search-row' }, res.series.map((s) => posterCard(s, { kind: 'series', onOpen: (it) => { closeSearch(); onPickTitle?.('series', it); } })))));
+        h('div', { class: 'search-hint' }, label, h('span', { class: 'search-count' }, String(res[kind].length))),
+        mediaGrid(kind, res[kind], item => { closeSearch(); router.go(`detalhe/${kind}/${item.id}`); })));
     }
   }, 160);
 
@@ -63,7 +57,7 @@ export function openSearch({ initial = '', onPickChannel, onPickTitle } = {}) {
 }
 
 export function closeSearch() {
-  if (overlay) { overlay.remove(); overlay = null; store.emit('search:closed'); }
+  if (overlay) { disposeGrids(overlay); overlay.remove(); overlay = null; store.emit('search:closed'); }
 }
 
 export const isSearchOpen = () => !!overlay;

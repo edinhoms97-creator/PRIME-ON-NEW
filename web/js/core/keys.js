@@ -59,6 +59,7 @@ function focusEl(node, { scroll = true } = {}) {
   if (scroll) {
     const scroller = node.closest('.rail');
     if (scroller) {
+      scroller.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       const r = node.getBoundingClientRect();
       const s = scroller.getBoundingClientRect();
       if (r.left < s.left + 8) scroller.scrollBy({ left: r.left - s.left - 24, behavior: 'smooth' });

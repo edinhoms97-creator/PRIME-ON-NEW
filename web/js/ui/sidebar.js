@@ -26,7 +26,11 @@ export function renderSidebar({ kind, activeId, onSelect, placeholder = 'Pesquis
         class: `side-cat ${c.id === activeId ? 'is-active' : ''} ${parentheses ? 'side-cat--inline' : ''}`,
         focusable: true,
         'data-cat': c.id,
-        onClick: () => onSelect(c.id),
+        onClick: () => {
+          activeId = c.id;
+          for (const btn of list.children) btn.classList.toggle('is-active', btn.dataset.cat === activeId);
+          onSelect(c.id);
+        },
       }, h('span', { class: 'truncate' }, c.name), h('b', { class: 'side-count' }, count)));
     }
   };
