@@ -1,35 +1,36 @@
-# PRIME ON 1.1.3
+# PRIME ON 1.1.4
 
 Player Xtream Codes para Android e Android TV, com a mesma interface disponível para teste no navegador. O aplicativo não fornece assinaturas, canais ou conteúdo de terceiros. Use uma conta e mídia autorizadas.
 
 ## Instalar e começar
 
-1. **[Baixar PRIME ON 1.1.3 — APK release assinado (4,17 MB)](./downloads/PRIME-ON-1.1.3-release.apk?raw=true)**. Para Android 7.0 ou mais recente com Android System WebView atualizado. Não é necessário extrair o APK.
-2. **Pode atualizar diretamente a release 1.1.2 deste repositório**, preservando a sessão e os dados locais. Se já instalou um APK de outra assinatura, leia a seção abaixo antes de continuar. A versão de teste `.debug` pode permanecer instalada.
-3. Abra o APK no dispositivo ou use `adb install -r PRIME-ON-1.1.3-release.apk`.
+1. **[Baixar PRIME ON 1.1.4 — APK release assinado (4,20 MB)](./downloads/PRIME-ON-1.1.4-release.apk?raw=true)**. Para Android 7.0 ou mais recente com Android System WebView atualizado. Não é necessário extrair o APK.
+2. **Pode atualizar diretamente as releases 1.1.2 e 1.1.3 deste repositório**, preservando a sessão e os dados locais. Se já instalou um APK de outra assinatura, leia a seção abaixo antes de continuar. A versão de teste `.debug` pode permanecer instalada.
+3. Abra o APK no dispositivo ou use `adb install -r PRIME-ON-1.1.4-release.apk`.
 4. Na tela **Xtream Codes**, informe o host ou a URL base do painel, usuário e senha nos campos separados. São aceitos porta, subpasta e o sufixo `player_api.php` ou `get.php`. Sem esquema, o app tenta HTTPS. Use o endereço final do servidor: a API não encaminha credenciais em redirecionamentos.
 5. Sem uma conta, use **Entrar em modo demonstração**. O catálogo é local e a reprodução é simulada e identificada como **DEMO**. Para trocar de conta, abra **Perfil → Sair da conta**. À esquerda do login, abra **USUÁRIOS** e selecione um acesso para reconectar. Para apagar um acesso, escolha **Remover → Confirmar**.
 
 ### Assinatura
 
-- A release 1.1.3 (código 6) usa `com.primeon.stream` e o mesmo certificado da release 1.1.2. A instalação por cima do 1.0.0 original ou da versão 1.3.0 assinada com outra chave **não é compatível**. Desinstalar uma versão incompatível apaga seus dados locais, inclusive sessão, favoritos e histórico. Tenha os dados de acesso em mãos.
-- SHA-256 do **arquivo**: `4208e4b7e214385883b043fb1d445094c258e5532b8ee94495c4324790c089b0`.
-- Para conferir, execute `apksigner verify --verbose --print-certs PRIME-ON-1.1.3-release.apk`. A impressão digital SHA-256 do **certificado** da release é `e6c76d513fcb7ec12164422ca1f53b8f2c47beac739597ec31670cab82804f0e`. Não é o hash do arquivo. Atualizações dessa instalação devem manter a mesma chave de distribuição.
+- A release 1.1.4 (código 7) usa `com.primeon.stream` e o mesmo certificado das releases 1.1.2 e 1.1.3. A instalação por cima do 1.0.0 original ou da versão 1.3.0 assinada com outra chave **não é compatível**. Desinstalar uma versão incompatível apaga seus dados locais, inclusive sessão, favoritos e histórico. Tenha os dados de acesso em mãos.
+- SHA-256 do **arquivo**: `36ebf7d260a990e41eb33c18f3241ade7667c7dbb82d873dad4c6aa54dd2af84`.
+- Para conferir, execute `apksigner verify --verbose --print-certs PRIME-ON-1.1.4-release.apk`. A impressão digital SHA-256 do **certificado** da release é `e6c76d513fcb7ec12164422ca1f53b8f2c47beac739597ec31670cab82804f0e`. Não é o hash do arquivo. Atualizações dessa instalação devem manter a mesma chave de distribuição.
 - Os testes usam `com.primeon.stream.debug`, outra instalação com dados próprios. O [workflow Android](.github/workflows/android.yml) valida a compilação da variante release **sem a chave privada** e publica apenas o artefato de teste `PRIME-ON-Android-debug`.
 
 ## O que mudou
 
-A atualização parte da 1.1.2. Os ajustes se concentram na apresentação da marca, na tela de login, no guia após selecionar um canal e no enquadramento de TV. O tema monocromático, os gradientes, as fontes, a forma dos cards e as opções de filmes e séries foram mantidos.
+A 1.1.4 parte da 1.1.3. O login ganhou o **QR Code de acesso rápido**, a prévia de TV já começa **com som** e tocar no vídeo em tela cheia **só mostra os controles**. Na Home, a escolha da imagem do destaque considera a proporção real da arte, não apenas o nome do campo no painel.
 
 | Área | Implementação |
 | --- | --- |
 | Marca | A marca gráfica só aparece na abertura do app (arte local de 1280 × 720). Login, carregamento, cabeçalho e guia usam apenas texto. Ícones do Android, banner de TV e logos dos canais preservados. |
 | Xtream | Autenticação e validade da conta em `player_api.php`; `get_live_categories`, `get_live_streams`, `get_short_epg`, `get_simple_data_table`, `get_vod_categories`, `get_vod_streams`, `get_vod_info`, `get_series_categories`, `get_series` e `get_series_info`. IDs separados por tipo; temporadas e episódios ordenados. |
 | Entrada | Login fixo sob o teclado virtual, com **USUÁRIOS** à esquerda. A tela de carregamento acompanha a autenticação e a montagem da playlist até abrir o catálogo. Em caso de falha, o formulário volta com o motivo. |
-| Home | Até 12 filmes de **Lançamentos**. A arte de fundo vem da ficha ou listagem do próprio painel (backdrop/fanart), com pôster e imagem local como alternativas. Não há consulta direta à API do TMDb. Se a pasta não trouxer títulos, são usados filmes recentes ou em alta; os destaques de séries/TV só aparecem em contas sem filmes. A rotação de 9 s e os botões **Assistir** e **Mais informações** continuam vinculados ao item exibido. |
+| QR Code | À direita do login, o PNG local exibe **QR CODE · ACESSO RÁPIDO**. No celular, tocar no painel abre o endereço do código no app externo disponível, sem enviar os dados do formulário. Na TV, use a câmera do celular: o QR não recebe foco, não é um link e não reage ao controle ou ao mouse. |
+| Home | Até 12 filmes de **Lançamentos**. O Hero dá preferência à arte horizontal da ficha ou da lista do painel (backdrop/fanart). Se houver só um pôster vertical, ele é encaixado pela altura, sem zoom, com laterais desfocadas. Sem imagem válida, usa a arte local. Não há consulta direta à API do TMDb. Se a pasta não trouxer títulos, são usados filmes recentes ou em alta; os destaques de séries/TV só aparecem em contas sem filmes. A rotação de 9 s e os botões **Assistir** e **Mais informações** continuam vinculados ao item exibido. |
 | Seções | **Filmes em alta**, **Séries em alta** e **Canais** (histórico de TV), cada uma com sua própria lista em **Ver tudo** quando há itens. Continua valendo o progresso por filme ou episódio. |
 | Cards | TV, filmes, séries, busca, listas, histórico e destaques usam proporção `187:218`, card completo incluindo a legenda. Imagens proporcionais e grade em lotes de 60. O guia da grade consulta os canais visíveis, no máximo três de cada vez. |
-| Prévia de TV | A seleção de um canal abre a prévia silenciosa, com a lista à esquerda, o vídeo à direita e a programação abaixo, sem botões. Toque no vídeo ou no canal selecionado, ou pressione OK, para expandir com som. A mesma transmissão é mantida ao expandir e voltar. |
+| Prévia de TV | A seleção de um canal abre a prévia com som, com a lista à esquerda, o vídeo à direita e a programação abaixo, sem botões. Toque no vídeo ou no canal selecionado, ou pressione OK, para expandir. A transmissão, o volume e o mudo escolhido pelo usuário são mantidos ao expandir e voltar. |
 | Player | Montagem das rotas `/live/`, `/movie/` e `/series/` com segmentos codificados, ID do episódio e extensão do provedor. Os canais começam em **Preencher 16:9**: toda a imagem, inclusive os quatro cantos, é estendida a um quadro 16:9 centralizado. Em telas com outra proporção há faixas fora do quadro, sem zoom nem recorte. **Ajustar** conserva a proporção original do sinal. Filmes e episódios começam em **Ajustar**, sem corte. O botão de aspecto continua disponível nos dois modos. Para TV há uma tentativa alternativa entre HLS e MPEG-TS. |
 | Erros | Prazo de 20 s para requisições de API, incluindo o corpo, e para início/retorno da reprodução. Há mensagens específicas para falhas de autenticação, HTTP, resposta vazia ou inválida, conexão, formato e decodificação. Erros não mostram a URL autenticada. |
 
@@ -50,7 +51,7 @@ A atualização parte da 1.1.2. Os ajustes se concentram na apresentação da ma
 | Guia de TV | Selecione o canal ou use `I`/Info. Na lista, ↑/↓ trocam o canal; ← foca a categoria, onde ←/→ alternam categorias e ↓ volta à lista. No toque, use as metades esquerda/direita do nome da categoria. |
 | Programação | Na lista, → foca o vídeo e ↓ entra nos horários. `I`/Info também foca a programação. Percorra com ↑/↓ ou role por toque; ← retorna à lista. OK no canal ou na prévia abre o player normal. |
 | Watch List e Favoritos | Toque e segure ou mantenha Enter/OK pressionado no card por 550 ms para adicionar ou remover filmes/séries da Watch List e canais dos Favoritos. O toque curto, `+` e Menu continuam disponíveis. |
-| Reproduzir/pausar | Espaço, `K`, controle de mídia ou OK no vídeo. |
+| Reproduzir/pausar | Na tela cheia, toque no vídeo para ver os controles. Apenas o botão de pausa/reprodução muda o estado por toque. Pelo teclado ou controle: Espaço, `K`, tecla de mídia ou OK no vídeo. |
 | Filme ou episódio | ← e → recuam ou avançam 10 s; a barra permite escolher a posição. O progresso é salvo por filme ou episódio. |
 | TV ao vivo | Setas, canal anterior/próximo ou CH+/CH− percorrem os canais da lista ativa. |
 | Volume, aspecto e tela cheia | Controle de volume, `M` para mudo, `A` para alternar ajuste/preenchimento, `F` para tela cheia. `Tab` ou Menu percorre os controles do player. |
@@ -101,8 +102,8 @@ npm run test:ui
 ```
 
 - Os testes Node usam respostas sintéticas e IndexedDB em memória. Cobrem API, dados inconsistentes, URLs, expiração, cache, sincronização, falhas e isolamento entre contas.
-- A suíte Playwright usa FFmpeg no PATH, um painel simulado e arquivos de mídia gerados durante o teste. Verifica abertura, marca tipográfica, login fixo, usuários, carregamento, navegação, Hero, proporções em quatro telas, toque longo, Enter, atualização após três dias, prévia e guia, pixels dos quatro cantos em 16:9, busca temporal, áudio, pausa, troca de canais e limpeza. Os casos HLS e TS exigem suporte H.264/AAC no navegador.
-- `test-android.sh` compila as classes principais e verifica o enquadramento e os destinos HTTP na JVM. `test-device.sh` requer um **emulador de teste limpo**, ADB e FFmpeg com `libx264`. Gera um MP4 4:3 e um sinal de TV com marcas nos quatro cantos e instala os APKs de teste para exercitar WebView, conexão ao painel local sem CORS, OK longo do controle, reprodução nativa, captura da prévia, expansão e retorno, sessão, cache, logout e reentrada por Usuários. O painel e o vídeo sintéticos não fazem parte do APK de uso.
+- A suíte Playwright usa FFmpeg no PATH, um painel simulado e arquivos de mídia gerados durante o teste. Verifica abertura, marca tipográfica, login fixo, QR Code no celular e na TV, usuários, carregamento, navegação, Hero com fundos horizontais e capas verticais, proporções em várias telas, toque longo, Enter, atualização após três dias, prévia e guia, pixels dos quatro cantos em 16:9, busca temporal, áudio, pausa, troca de canais e limpeza. Os casos HLS e TS exigem suporte H.264/AAC no navegador.
+- `test-android.sh` compila as classes principais e verifica o enquadramento, a seleção de aparelhos para o QR Code e os destinos HTTP na JVM. `test-device.sh` requer um **emulador de teste limpo**, ADB e FFmpeg com `libx264`. Gera um MP4 4:3 e um sinal de TV com marcas nos quatro cantos e instala os APKs de teste para exercitar WebView, toque no QR com a abertura externa interceptada, conexão ao painel local sem CORS, OK longo do controle, reprodução nativa, captura da prévia, expansão e retorno, sessão, cache, logout e reentrada por Usuários. O painel e o vídeo sintéticos não fazem parte do APK de uso.
 - O [workflow](.github/workflows/android.yml) separa montagem do APK, testes de interface e instrumentação em emulador Android 15. É acionado por push com alteração não limitada a Markdown, ou manualmente quando o workflow estiver na branch padrão. Para homologação, teste também com seu painel autorizado e o controle e codecs do aparelho de destino.
 
 ### Organização
