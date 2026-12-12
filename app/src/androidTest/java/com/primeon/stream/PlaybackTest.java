@@ -324,7 +324,17 @@ public final class PlaybackTest {
                 }
             });
         });
-        assertTrue("Arte não desenhada", painted.await(5, TimeUnit.SECONDS));
+        boolean didPaint = painted.await(5, TimeUnit.SECONDS);
+        if (!didPaint) {
+            AtomicReference<String> state = new AtomicReference<>();
+            scenario.onActivity(activity -> {
+                TvSplash art = splash.get();
+                state.set("anexada=" + art.isAttachedToWindow() + ", foco=" + art.hasWindowFocus()
+                        + ", arte=" + (art.getDrawable() != null) + ", tamanho=" + art.getWidth() + "x" + art.getHeight()
+                        + ", visibilidade=" + art.getVisibility() + ", janela=" + activity.hasWindowFocus());
+            });
+            fail("Arte não desenhada: " + state.get());
+        }
         SystemClock.sleep(160);
         Bitmap image = channelFrame(bounds);
         // A faixa central e a inferior também precisam ter a arte, não o login.
