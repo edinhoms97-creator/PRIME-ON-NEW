@@ -1,0 +1,165 @@
+/* ==========================================================================
+   PRIME ON — player
+   ========================================================================== */
+.player{
+  position:fixed;top:0;right:0;bottom:0;left:0;z-index:120;background:#000;
+  display:grid;place-items:center;
+  animation:playerIn 240ms var(--ease-out) both;
+}
+@keyframes playerIn{from{opacity:0}to{opacity:1}}
+
+.player-frame{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden;background:#000}
+.player-frame video{display:block;width:100%;height:100%;object-fit:contain;object-position:center;background:#000}
+.player.is-cover .player-frame video{object-fit:cover}
+/* A imagem inteira chega às bordas. A prévia continua proporcional, e
+   nenhum canal usa cover (que recortaria as marcas da transmissão). */
+.player.is-live.is-fill:not(.is-preview) .player-frame video{object-fit:fill}
+/* O TextureView fica atrás do WebView. Só o HUD desenha sobre o vídeo. */
+.native-player body,.native-player .player,.native-player .player-frame{background:transparent}
+.player-open #screen,.player-open .toasts{visibility:hidden}
+.player-loading{position:absolute;z-index:3;width:2.3rem;height:2.3rem;border-color:rgba(255,255,255,.25);border-top-color:white}
+.player-notice{position:absolute;top:18%;z-index:5;padding:.5rem .9rem;border-radius:2rem;background:rgba(10,10,10,.8);font-size:.82rem;pointer-events:none}
+.player-notice:empty{display:none}
+
+/* Sinal simulado exclusivo da demonstração. */
+.player-signal{position:absolute;top:0;right:0;bottom:0;left:0;display:grid;place-items:center;overflow:hidden}
+.signal-bg{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;object-fit:contain;filter:grayscale(1) brightness(.35) blur(.4rem);opacity:.55}
+.player.is-cover .signal-bg{object-fit:cover}
+.player-signal::before{opacity:.55}
+.player-signal::before{
+  content:'';position:absolute;top:0;right:0;bottom:0;left:0;
+  background:
+    radial-gradient(60% 60% at 50% 42%,rgba(255,255,255,.10),transparent 70%),
+    repeating-linear-gradient(180deg,rgba(255,255,255,.035) 0 1px,transparent 1px 3px),
+    #0a0a0a;
+  animation:signalDrift 9s linear infinite;
+}
+@keyframes signalDrift{from{background-position:0 0,0 0}to{background-position:0 0,0 120px}}
+.signal-inner{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:.9rem;text-align:center;padding:1rem}
+.signal-logo{max-width:14rem;max-height:6rem;object-fit:contain;filter:drop-shadow(0 1rem 2rem rgba(0,0,0,.6))}
+.signal-name{font-family:var(--f-brand);font-size:2.2rem;letter-spacing:.16em;color:#fff}
+.signal-tag{display:inline-flex;align-items:center;gap:.45rem;font-size:.6875rem;letter-spacing:.22em;text-transform:uppercase;color:rgba(255,255,255,.55)}
+.signal-tag i{width:.4rem;height:.4rem;border-radius:50%;background:#fff;animation:blink 1.6s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.15}}
+.signal-clock{position:absolute;right:1.4rem;bottom:8rem;z-index:2;font-size:.72rem;letter-spacing:.16em;color:rgba(255,255,255,.45);font-variant-numeric:tabular-nums}
+
+/* HUD */
+.player-hud{position:absolute;top:0;right:0;bottom:0;left:0;z-index:4;display:flex;pointer-events:none;flex-direction:column;justify-content:space-between;
+  opacity:1;transition:opacity 260ms var(--ease)}
+.player:not(.is-idle) .player-hud button,.player:not(.is-idle) .player-hud input{pointer-events:auto}
+.player.is-idle .player-hud{opacity:0;pointer-events:none}
+.player.is-idle{cursor:none}
+.player-top{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;
+  padding:1.15rem 1.5rem 3rem;
+  background:linear-gradient(180deg,rgba(0,0,0,.86),rgba(0,0,0,.55) 45%,transparent);
+}
+.player-info{display:flex;flex-direction:column;gap:.2rem;min-width:0}
+.player-kicker{display:flex;align-items:center;gap:.6rem;margin-bottom:.15rem}
+.player-title{font-size:1.05rem;font-weight:600;color:#fff;letter-spacing:.01em}
+.player-sub{font-size:.78rem;color:rgba(255,255,255,.6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40rem}
+.player-top-actions{display:flex;align-items:center;gap:.35rem;flex:0 0 auto}
+
+.player-bottom{
+  padding:3rem 1.5rem 1.25rem;
+  background:linear-gradient(0deg,rgba(0,0,0,.94),rgba(0,0,0,.6) 55%,transparent);
+}
+.seek{position:relative;height:.4rem;border-radius:1rem;background:rgba(255,255,255,.24);cursor:pointer;touch-action:none}
+.seek-input{position:absolute;top:-.9rem;right:0;bottom:-.9rem;left:0;width:100%;height:2.2rem;margin:0;opacity:0;cursor:pointer;touch-action:pan-y}
+.seek:focus-within{box-shadow:0 0 0 .12rem var(--line-3)}
+.seek-buffer{position:absolute;top:0;bottom:0;left:0;background:rgba(255,255,255,.32);border-radius:inherit}
+.seek-fill{position:absolute;top:0;bottom:0;left:0;background:#fff;border-radius:inherit}
+.seek-knob{
+  position:absolute;top:50%;width:.85rem;height:.85rem;border-radius:50%;background:#fff;
+  transform:translate(-50%,-50%);box-shadow:0 0 0 .15rem rgba(0,0,0,.35);
+  opacity:0;transition:opacity var(--t-fast)
+}
+.seek:focus-within .seek-knob,.seek:hover .seek-knob{opacity:1}
+.seek-times{display:flex;justify-content:space-between;font-size:.72rem;color:rgba(255,255,255,.65);margin-top:.45rem;font-variant-numeric:tabular-nums}
+
+.player-controls{display:flex;align-items:center;gap:.9rem;margin-top:.55rem}
+.player-controls .spacer{flex:1}
+.player-times{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:.875rem}
+.pbtn{
+  display:grid;place-items:center;flex-shrink:0;padding:0;width:2.55rem;height:2.55rem;border-radius:50%;
+  color:#fff;transition:background var(--t-fast) var(--ease),transform var(--t-fast) var(--ease),color var(--t-fast) var(--ease);
+}
+.pbtn:hover{background:rgba(255,255,255,.16)}
+.pbtn:active{transform:scale(.94)}
+.pbtn svg{width:1.35rem;height:1.35rem}
+.pbtn.is-main{width:3.1rem;height:3.1rem;background:rgba(255,255,255,.14)}
+.pbtn.is-main:hover{background:#fff;color:#000}
+.pbtn.is-main svg{width:1.6rem;height:1.6rem}
+.pbtn:focus-visible{box-shadow:0 0 0 2px #fff}
+.pbtn.channel-button{width:auto;border-radius:2rem;padding:0 .9rem}
+.pbtn[aria-pressed=true]{background:rgba(255,255,255,.16)}
+.pbtn .lbl{font-size:.7rem;letter-spacing:.08em;white-space:nowrap}
+
+.vol{display:flex;align-items:center;gap:.5rem}
+.vol input{width:6rem;accent-color:#fff}
+
+/* HUD da TV: deixar as laterais livres para os letreiros e as logos do
+   próprio sinal. O recuo é dos controles, nunca da superfície de vídeo. */
+.player.is-live .player-top{
+  position:relative;justify-content:center;padding-top:max(1rem,env(safe-area-inset-top));
+  background:radial-gradient(ellipse 39% 100% at 50% 0,rgba(0,0,0,.9) 10%,rgba(0,0,0,.64) 52%,transparent);
+}
+/* O gradiente já dá contraste; não filtrar a camada de vídeo em tempo real. */
+.player.is-live .badge-live{backdrop-filter:none}
+.player.is-live .player-info{align-items:center;max-width:34vw;gap:.06rem;text-align:center}
+.player.is-live .player-title,.player.is-live .player-sub{max-width:100%}
+.player.is-live .player-top-actions{position:absolute;right:23vw;right:max(23vw,env(safe-area-inset-right))}
+.player.is-live .player-notice{top:32%}
+.player.is-live .player-bottom{
+  padding-bottom:max(min(.95rem,2vh),env(safe-area-inset-bottom));
+  background:radial-gradient(ellipse 44% 100% at 50% 100%,rgba(0,0,0,.94) 29%,rgba(0,0,0,.7) 57%,transparent);
+}
+.player.is-live .player-controls{width:46vw;width:min(100%,max(35rem,46vw));margin-left:auto;margin-right:auto}
+
+/* erro de reprodução */
+.player-error{
+  position:absolute;top:0;right:0;bottom:0;left:0;z-index:6;display:grid;place-items:center;text-align:center;
+  background:rgba(4,4,4,.92);padding:2rem;
+}
+.player-error .state-ico{border-color:rgba(255,255,255,.45)}
+.player-error .state p{max-width:30rem}
+.player-error .state{padding:0}
+.player-error .row{flex-wrap:wrap;justify-content:center}
+.player-error p{color:var(--txt-2)}
+
+/* próximos canais (zapping) */
+.zap-list{
+  position:absolute;right:1.4rem;top:50%;transform:translateY(-50%);z-index:5;
+  display:flex;flex-direction:column;gap:.35rem;width:15rem;
+  opacity:0;pointer-events:none;transition:opacity var(--t) var(--ease);
+}
+.player.is-zapping .zap-list{opacity:1}
+.zap-item{display:flex;align-items:center;gap:.6rem;padding:.4rem .6rem;border-radius:.4rem;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.14);font-size:.75rem;color:rgba(255,255,255,.75)}
+.zap-item.is-active{border-color:#fff;color:#fff;background:rgba(255,255,255,.14)}
+.zap-item b{font-variant-numeric:tabular-nums;font-weight:600;font-size:.7rem;color:var(--txt-3)}
+.zap-item.is-active b{color:#fff}
+
+@media (min-width:601px) and (max-width:750px){
+  .player.is-live .player-controls{width:max(31rem,46vw);gap:.55rem}
+  .player.is-live .vol input{width:5rem}
+}
+@media (max-width:600px){
+  .player.is-live .player-info{max-width:38vw}
+  .player.is-live .player-top-actions{right:max(20vw,env(safe-area-inset-right))}
+  .player.is-live .player-controls{width:min(100%,max(23rem,43vw));gap:.35rem}
+  .player.is-live .vol input{width:4rem}
+  .player-top{padding:1rem 1rem 1.5rem}
+  .player-bottom{padding:1.5rem 1rem 1rem}
+  .player-controls{gap:.5rem}
+  .player-times,.channel-button.pbtn{display:none}
+  .vol input{width:5rem}
+  .player-error{padding:1rem}
+  .signal-name{font-size:1.65rem}
+}
+@media (max-width:345px){
+  .player-controls,.vol{gap:.2rem}
+  .vol input{width:4rem}
+}
+
+/* Somente os controles entram na margem de segurança, nunca o sinal. */
+.tv-ui .player-hud{top:4vh;right:4vw;bottom:4vh;left:4vw}

@@ -1,0 +1,1230 @@
+import { expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { resolve, sep } from 'node:path';
+import { readFileSync } from 'node:fs';
+
+const origin = 'https://app.test';
+const root = resolve('build/assets/www');
+const errors = new WeakMap();
+
+test.beforeEach(async ({ page }) => {
+  const log = [];
+  errors.set(page, log);
+  page.on('pageerror', error => log.push(error.message));
+  // Todo o frontend e o provedor são locais ao teste. Nunca sair para a Internet.
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    // A consulta nativa do wallpaper é uma rota virtual, não um arquivo do
+    // bundle. Sem uma resposta simulada específica, o catálogo fica offline.
+    if (url.origin !== origin || url.pathname === '/wallpaper-api') return route.abort();
+    const path = resolve(root, '.' + url.pathname);
+    if (!path.startsWith(root + sep)) return route.abort();
+    await route.fulfill({ path });
+  });
+});
+
+test.afterEach(async ({ page }) => { expect(errors.get(page)).toEqual([]); });
+
+async function go(page, route) {
+  await page.locator(`[data-nav="${route}"]`).click();
+  await expect(page.locator(`[data-nav="${route}"]`)).toHaveClass(/is-active/);
+}
+
+function data() {
+  return {
+    login: { user_info: { auth: 1, status: 'Active' } },
+    get_live_categories: [{ category_id: 1, category_name: 'Notícias' }],
+    get_live_streams: Array.from({ length: 130 }, (_, n) => ({ stream_id: n + 12, num: n + 1, name: `Canal ${n + 1}`, category_id: 1 })),
+    get_short_epg: { epg_listings: [{ title: 'Jornal do dia' }] },
+    get_vod_categories: [{ category_id: 1, category_name: 'Filmes' }],
+    get_vod_streams: [{ stream_id: 3, category_id: 1, name: 'O Filme', container_extension: 'webm' }],
+    get_vod_info: { info: { plot: 'Uma sinopse completa.', releasedate: '2025-03-01', genre: 'Drama' } },
+    get_series_categories: [{ category_id: 1, category_name: 'Séries' }],
+    get_series: [{ series_id: 3, category_id: 1, name: 'A Série' }],
+    get_series_info: {
+      info: { plot: 'Outro resumo', backdrop_path: ['https://panel.test/inexistente.jpg'] },
+      episodes: { 1: [{ id: '50', episode_num: 1 }], 2: [{ id: '51', episode_num: 1, container_extension: 'mkv' }] },
+    },
+  };
+}
+
+async function prepareLogin(page, catalog, native = false) {
+  const calls = [];
+  const endpoint = native ? `${origin}/xtream-api` : 'https://panel.test/player_api.php*';
+  await page.route(endpoint, async route => {
+    const req = route.request();
+    const url = new URL(native ? req.headers()['x-prime-endpoint'] : req.url());
+    const action = url.searchParams.get('action') || 'login';
+    calls.push(action);
+    const body = await catalog[action];
+    if (!body) return route.abort();
+    return route.fulfill({ json: body, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.goto(`${origin}/index.html`);
+  await page.locator('.field input').nth(0).fill('panel.test');
+  await page.locator('.field input').nth(1).fill('teste');
+  await page.locator('.field input').nth(2).fill('simulado');
+  return calls;
+}
+
+async function login(page, catalog, native = false) {
+  const calls = await prepareLogin(page, catalog, native);
+  await page.locator('.login-btn').click();
+  await expect(page.locator('.hero-title')).toBeVisible();
+  return calls;
+}
+
+test('a arte de abertura aparece antes do JavaScript e só na inicialização', async ({ page }) => {
+  const gate = Promise.withResolvers();
+  await page.route('**/js/bundle.js', async route => {
+    await gate.promise;
+    return route.fallback();
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`${origin}/index.html`, { waitUntil: 'commit' });
+  const splash = page.locator('#splash');
+  try {
+    await expect(splash).toBeVisible();
+    await expect(splash).toHaveJSProperty('naturalWidth', 1280);
+    await expect(splash).toHaveJSProperty('naturalHeight', 720);
+    await expect(splash).toHaveCSS('object-fit', 'cover');
+    expect(await splash.boundingBox()).toEqual({ x: 0, y: 0, width: 1280, height: 720 });
+    await expect(page.locator('.login-card')).toHaveCount(0);
+  } finally {
+    gate.resolve();
+  }
+  await expect(splash).toHaveCount(0);
+  await expect(page.locator('.login-title')).toHaveText('XTREAM CODES');
+  await expect(page.locator('.brand-logo, img[src*="prime-on-"]')).toHaveCount(0);
+  await expect(page.locator('.field input').first()).toBeFocused();
+  await page.locator('button.login-link').click();
+  await expect(page.locator('.brand')).toHaveText('PRIME ON');
+  await expect(page.locator('.brand img, img[src*="prime-on-"]')).toHaveCount(0);
+  await go(page, 'tv');
+  await page.getByRole('link', { name: 'PRIME ON' }).click();
+  await expect(page.locator('.hero-title')).toBeVisible();
+  await expect(splash).toHaveCount(0);
+});
+
+test('falha na imagem de abertura não impede a entrada', async ({ page }) => {
+  await page.route('**/prime-on-splash.png', route => route.abort());
+  await page.goto(`${origin}/index.html`);
+  await expect(page.locator('#splash')).toHaveCount(0);
+  await page.locator('button.login-link').click();
+  await expect(page.locator('.hero-title')).toBeVisible();
+});
+
+test('preserva a grade da TV e a hierarquia do Hero em tamanhos distintos', async ({ page }) => {
+  await page.goto(`${origin}/index.html?demo=1`);
+  await expect(page.locator('.hero-dots button')).toHaveCount(12);
+  await expect(page.locator('.rail-section .section-title')).toHaveText(['Filmes em alta', 'Séries em alta', 'Canais']);
+  for (const [width, height] of [[1376, 768], [800, 450], [640, 360], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator('.hero-title')).toHaveText('O ÚLTIMO IMPÉRIO');
+    const positions = await page.evaluate(() => {
+      const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+      return [bounds('.header').bottom, bounds('.hero-title').top, bounds('.hero-actions').bottom, bounds('.hero-dots').top, bounds('.rail-section').top];
+    });
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    const sizes = [];
+    for (const selector of ['.tile-card', '.hist-card', 'tv', 'filmes', 'series', 'novos']) {
+      if (selector[0] !== '.') await go(page, selector);
+      const card = page.locator(selector[0] === '.' ? selector : '.grid > button').first();
+      await expect(card).toBeAttached();
+      const { width: w, height: h } = await card.boundingBox();
+      expect(Math.abs(w / h - 187 / 218)).toBeLessThan(.003);
+      sizes.push(w);
+    }
+    expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThan(2);
+    await go(page, 'home');
+  }
+});
+
+test('rotação, seleção por controle, detalhes e reprodução de demonstração', async ({ page }) => {
+  await page.clock.install();
+  await page.goto(`${origin}/index.html?demo=1`);
+  await expect(page.locator('.hero-title')).toHaveText('O ÚLTIMO IMPÉRIO');
+  await page.clock.fastForward(9100);
+  await expect(page.locator('.hero-title')).toHaveText('SOMBRA DA NOITE');
+  await page.locator('.hero-dots button').nth(1).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.hero-title')).toHaveText('O CONFRONTO');
+  await page.getByText('Mais informações').click();
+  await expect(page.locator('.detail-title')).toHaveText('O CONFRONTO');
+  await expect(page.locator('.detail-bg img')).toHaveAttribute('src', /hist-2\.jpg$/);
+  await page.locator('.detail-close').click();
+  await page.locator('.tile-card[data-key="series:201"]').click();
+  await expect(page.locator('.detail-title')).toHaveText('CIDADE ESCURA');
+  await page.getByText('Temporada 2').click();
+  await page.locator('.ep').first().click();
+  await expect(page.locator('.player-sub')).toContainText('T2 • E1');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.seek-times span').first()).toHaveText('0:20');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.player')).toHaveCount(0);
+  await page.locator('.detail-close').click();
+  await expect(page.locator('.hist-card').first()).toHaveAttribute('data-key', 'live:1');
+  await page.locator('.tile-card[data-key="series:201"]').click();
+  await expect(page.locator('.season-tabs .is-active')).toHaveText('Temporada 2');
+});
+
+test('EPG, paginação, cache ao reabrir, atualização manual e fallback em falha', async ({ page }) => {
+  const catalog = data();
+  const calls = await login(page, catalog);
+  await expect(page.locator('.hero-plot')).toHaveText('Uma sinopse completa.');
+  const count = calls.length;
+  await page.reload();
+  await expect(page.locator('.hero-plot')).toHaveText('Uma sinopse completa.');
+  expect(calls.length).toBe(count);
+  await go(page, 'tv');
+  await expect(page.locator('.ch-epg').first()).toHaveText('Jornal do dia');
+  expect(calls.filter(c => c === 'get_short_epg').length).toBeLessThan(24);
+  await expect(page.locator('.ch-card')).toHaveCount(60);
+  await page.locator('.ch-card').last().scrollIntoViewIfNeeded();
+  await expect(page.locator('.ch-card')).toHaveCount(120);
+  await page.locator('.ch-card').nth(70).locator('.ch-epg').click();
+  await expect(page.locator('.guide-name')).toHaveText('Canal 71');
+  await expect(page.locator('.guide-channel[aria-selected=true]')).toBeInViewport();
+  await expect(page.locator('.guide-title').first()).toHaveText('Jornal do dia');
+  await expect(page.locator('.guide-note')).toHaveText('O canal não informou os próximos programas.');
+  await page.locator('.guide-brand').click();
+  await go(page, 'home');
+  catalog.get_vod_streams[0].name = 'Filme atualizado';
+  await page.locator('.header .avatar').click();
+  await expect(page.locator('.menu')).toContainText('Última atualização:');
+  await page.getByText('Atualizar playlist', { exact: true }).click();
+  await expect(page.locator('.hero-title')).toHaveText('Filme atualizado');
+  delete catalog.login;
+  await page.locator('.header .avatar').click();
+  await page.getByText('Atualizar playlist', { exact: true }).click();
+  await expect(page.locator('.toasts')).toContainText('Mantivemos a última playlist salva');
+  await expect(page.locator('.hero-title')).toHaveText('Filme atualizado');
+  await page.locator('.header .avatar').click();
+  await page.getByText('Sair da conta').click();
+  await expect(page.locator('.login-card')).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain('simulado');
+});
+
+test('com contrato da ponte Android: episódios, zapping real, erro, repetição e Voltar', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.mediaLog = [];
+    window.areas = [];
+    window.volumes = [];
+    window.aspects = [];
+    window.PrimeNative = {
+      apiVersion: () => 2,
+      mediaStart(id, url, startAt, live, volume, cover) {
+        window.mediaLog.push({ id, path: new URL(url).pathname, startAt, live, volume, cover });
+        window.primeMediaEvent(id, 'playing', startAt, live ? 0 : 600, 60, '');
+      },
+      mediaBounds(id, ...area) { window.areas.push([id, ...area]); },
+      mediaVolume(id, level) { window.volumes.push([id, level]); },
+      mediaPlay() {}, mediaCover(id, fill) { window.aspects.push([id, fill]); }, mediaSeek() {}, setFullscreen() {},
+      setLiveFill(fill) { window.edgeToEdge = fill; },
+      mediaStop(id) { window.mediaLog.push({ stop: id }); },
+    };
+  });
+  const log = () => page.evaluate(() => window.mediaLog);
+  const catalog = data();
+  catalog.get_vod_streams = []; // preserva o acesso direto à série quando a conta não tem filmes
+  await login(page, catalog, true);
+  await expect(page.locator('.hero-plot')).toHaveText('Outro resumo');
+  await expect(page.locator('.hero-media img')).toHaveCount(0); // sem fundo de outro título
+  await page.locator('.hero-actions .btn-primary').click();
+  expect((await log())[0]).toMatchObject({ path: '/series/teste/simulado/50.mp4', cover: false });
+  await page.evaluate(() => window.primeBack());
+  await page.getByText('Mais informações').click();
+  await page.getByText('Temporada 2').click();
+  await page.locator('.ep').first().click();
+  expect((await log()).at(-1).path).toBe('/series/teste/simulado/51.mkv');
+  await page.evaluate(() => window.primeSuspend());
+  await expect(page.locator('html')).not.toHaveClass(/native-player/);
+  await page.locator('.detail-close').click();
+  await go(page, 'tv');
+  await page.locator('.ch-card').nth(7).click();
+  await expect(page.locator('.guide-name')).toHaveText('Canal 8');
+  await expect(page.locator('.player button, .player [role=button]')).toHaveCount(0);
+  const videoId = (await log()).at(-1).id;
+  expect((await log()).at(-1)).toMatchObject({ live: true, volume: 1, cover: false });
+  const mini = await page.locator('.guide-screen').boundingBox();
+  const { width, height } = page.viewportSize();
+  expect(await page.evaluate(() => window.areas.at(-1))).toEqual([videoId, mini.x / width, mini.y / height,
+    (mini.x + mini.width) / width, (mini.y + mini.height) / height]);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.player-title')).toHaveText('Canal 8');
+  expect(await page.evaluate(() => window.areas.at(-1))).toEqual([videoId, 0, 0, 1, 1]);
+  expect(await page.evaluate(() => [window.aspects.at(-1), window.edgeToEdge])).toEqual([[videoId, true], true]);
+  expect(await page.evaluate(() => window.volumes)).toEqual([]); // sem alternar mudo ao expandir
+  expect((await log()).at(-1).id).toBe(videoId);
+  await page.keyboard.press('a');
+  expect(await page.evaluate(() => [window.aspects.at(-1), window.edgeToEdge])).toEqual([[videoId, false], false]);
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.player-title')).toHaveText('Canal 9');
+  expect((await log()).at(-1)).toMatchObject({ path: '/live/teste/simulado/20.m3u8', cover: false });
+  await page.keyboard.press('a');
+  await page.keyboard.press('ArrowUp');
+  expect((await log()).at(-1).path).toBe('/live/teste/simulado/19.m3u8');
+  const emitError = () => page.evaluate(() => window.primeMediaEvent(window.mediaLog.at(-1).id, 'error', 0, 0, 0, 'network'));
+  await emitError();
+  expect((await log()).at(-1)).toMatchObject({ path: '/live/teste/simulado/19.ts', cover: true });
+  await emitError();
+  await expect(page.locator('.err-text')).toBeVisible();
+  await page.getByText('Tentar novamente').click();
+  const retry = (await log()).at(-1).id;
+  expect((await log()).at(-1).volume).toBe(1);
+  await page.locator('.vol input').fill('0.4');
+  await page.evaluate(() => window.primeBack());
+  await expect(page.locator('.player.is-preview .guide-epg')).toBeVisible();
+  expect(await page.evaluate(() => window.volumes.at(-1))).toEqual([retry, 0.4]);
+  expect(await page.evaluate(() => [window.aspects.at(-1), window.edgeToEdge])).toEqual([[retry, false], false]);
+  expect((await log()).at(-1).id).toBe(retry);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await log()).at(-1)).toMatchObject({ live: true, volume: 0.4, cover: false });
+  const changed = (await log()).at(-1).id;
+  expect(changed).not.toBe(retry);
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => window.aspects.at(-1))).toEqual([changed, true]);
+  await page.locator('.vol button').click();
+  await page.evaluate(() => window.primeBack());
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await log()).at(-1)).toMatchObject({ live: true, volume: 0 });
+  const muted = (await log()).at(-1).id;
+  await page.keyboard.press('ArrowDown');
+  await page.evaluate(() => window.primeSuspend());
+  await expect(page.locator('.player')).toHaveCount(0);
+  await page.waitForTimeout(350);
+  expect((await log()).at(-1).stop).toBe(muted);
+  const events = await log();
+  expect(events.filter(e => e.id).map(e => e.id)).toEqual(events.filter(e => e.stop).map(e => e.stop));
+});
+
+// Arquivo local de teste com índice de busca e áudio, sem mídia do usuário.
+function movie(path) {
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=gray:s=160x120:r=5', '-f', 'lavfi', '-i', 'sine=frequency=200', '-t', '25', '-c:v', 'libvpx', '-g', '5', '-c:a', 'libvorbis', path]);
+  return readFileSync(path);
+}
+
+test('vídeo real da Home: proporção, play, pause, volume, aspecto e liberação de áudio', async ({ page }) => {
+  const video = movie(test.info().outputPath('teste.webm'));
+  await page.route('https://panel.test/movie/**', route => {
+    const range = route.request().headers().range;
+    const offset = Number(range?.match(/bytes=(\d+)-/)?.[1]) || 0;
+    const headers = { 'accept-ranges': 'bytes' };
+    if (range) headers['content-range'] = `bytes ${offset}-${video.length - 1}/${video.length}`;
+    return route.fulfill({ body: video.subarray(offset), status: range ? 206 : 200, headers, contentType: 'video/webm' });
+  });
+  await login(page, data());
+  await page.locator('.hero-actions .btn-primary').click();
+  const player = page.locator('.player');
+  const media = player.locator('video');
+  await expect(media).toHaveCSS('object-fit', 'contain');
+  await expect.poll(() => media.evaluate(v => v.videoWidth)).toBe(160);
+  await expect.poll(() => media.evaluate(v => v.currentTime)).toBeGreaterThan(0);
+  await media.click(); // o HUD já está visível; não pausar o filme
+  expect(await media.evaluate(v => v.paused)).toBe(false);
+  await player.locator('.is-main').click();
+  expect(await media.evaluate(v => v.paused)).toBe(true);
+  await media.click(); // nem retomar sem apertar o botão de reprodução
+  expect(await media.evaluate(v => v.paused)).toBe(true);
+  await player.locator('[title="Avançar 10s"]').click();
+  await expect.poll(() => media.evaluate(v => v.currentTime)).toBeGreaterThanOrEqual(10);
+  await player.locator('.seek-input').fill('4');
+  await expect.poll(() => media.evaluate(v => v.currentTime)).toBeCloseTo(4, 0);
+  await page.keyboard.press('m');
+  expect(await media.evaluate(v => v.muted)).toBe(true);
+  await player.locator('.vol input').fill('0.4');
+  expect(await media.evaluate(v => [v.volume, v.muted])).toEqual([.4, false]);
+  await page.keyboard.press('a');
+  await expect(media).toHaveCSS('object-fit', 'cover');
+  await page.keyboard.press('a');
+  await expect(media).toHaveCSS('object-fit', 'contain');
+  await page.keyboard.press('Space');
+  await expect.poll(() => media.evaluate(v => v.paused)).toBe(false);
+  await media.evaluate(v => { window.lastVideo = v; });
+  await page.evaluate(() => window.primeBack());
+  await expect(player).toHaveCount(0);
+  expect(await page.evaluate(() => [window.lastVideo.paused, window.lastVideo.hasAttribute('src')])).toEqual([true, false]);
+});
+
+// O sinal tem marcas brancas nos quatro cantos. Elas devem alcançar as
+// bordas físicas em Preencher e as bordas do vídeo em Ajustar e na prévia.
+async function checkCorners(video, proportional = true) {
+  const { width, height } = await video.boundingBox();
+  const image = await video.screenshot();
+  const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-vf', 'scale=160:90', '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'], { input: image });
+  expect(pixels.length).toBe(160 * 90);
+  const ratio = proportional ? await video.evaluate(v => v.videoWidth / v.videoHeight) / (width / height) : 1;
+  const x = Math.floor(80 - 72 * Math.min(1, ratio));
+  const y = Math.floor(45 - 40.5 * Math.min(1, 1 / ratio));
+  for (const col of [x, 159 - x]) for (const row of [y, 89 - y]) {
+    expect(pixels[160 * row + col]).toBeGreaterThan(190);
+    if (x > 12) expect(pixels[160 * row + 5]).toBeLessThan(70);
+    if (y > 7) expect(pixels[160 * 3 + col]).toBeLessThan(70);
+    if (!proportional) expect(pixels[160 * (row < 45 ? 2 : 87) + (col < 80 ? 2 : 157)]).toBeGreaterThan(185);
+  }
+  expect(pixels[160 * 45 + 80]).toBeLessThan(70);
+}
+
+for (const [format, w, h] of [['m3u8', 160, 120], ['ts', 160, 120], ['m3u8', 320, 180]]) {
+  test(`TV real em ${format} ${w}×${h} usando o transporte empacotado`, async ({ page }) => {
+    const supported = await page.evaluate(() => MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E, mp4a.40.2"'));
+    test.skip(!supported, 'Chromium sem suporte a H.264/AAC');
+    const signal = `color=c=black:s=${w}x${h}:r=15` + [[0, 0], [0, 9], [9, 0], [9, 9]]
+      .map(([x, y]) => `,drawbox=x=${x * w / 10}:y=${y * h / 10}:w=${w / 10}:h=${h / 10}:c=white:t=fill`).join('');
+    const segment = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', signal, '-f', 'lavfi', '-i', 'sine=frequency=300', '-t', '10', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '15', '-c:a', 'aac', '-f', 'mpegts', 'pipe:1']);
+    const catalog = data();
+    catalog.get_series = catalog.get_vod_streams = [];
+    catalog.login.user_info.allowed_output_formats = [format];
+    const requested = [];
+    await page.route('https://panel.test/live/**', route => {
+      const file = new URL(route.request().url()).pathname.split('/').pop();
+      requested.push(file);
+      const headers = { 'access-control-allow-origin': '*' };
+      return route.fulfill(file.endsWith('.ts') ? { body: segment, contentType: 'video/mp2t', headers } : {
+        contentType: 'application/vnd.apple.mpegurl', headers,
+        body: '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:10,\nbloco.ts\n#EXT-X-ENDLIST\n',
+      });
+    });
+    await login(page, catalog);
+    await page.locator('.hero-actions .btn-primary').click();
+    const video = page.locator('video');
+    await expect.poll(() => video.evaluate(v => v.currentTime)).toBeGreaterThan(0);
+    const initial = await video.evaluate(v => { window.initial = v; return [v.videoWidth, v.videoHeight, v.muted, v.volume]; });
+    expect(initial).toEqual([w, h, false, 1]);
+    await expect.poll(() => video.evaluate(v => v.webkitAudioDecodedByteCount)).toBeGreaterThan(0);
+    await expect(video).toHaveCSS('object-fit', 'contain');
+    await expect(page.locator('.guide-epg')).toContainText('Jornal do dia');
+    await checkCorners(video);
+    await page.locator('.guide-screen').click();
+    await expect(page.locator('.player-hud')).toBeVisible();
+    await video.click();
+    expect(await video.evaluate(v => v === window.initial && !v.paused && !v.muted)).toBe(true);
+    await page.locator('.vol input').fill('0.55');
+    // Conferir o vídeo composto com os controles visíveis, inclusive em 20:9.
+    for (const [width, height] of [[w === 320 ? 2400 : 960, w === 320 ? 1080 : 432], [800, 600], [1280, 720]]) {
+      await page.setViewportSize({ width, height });
+      expect(await video.boundingBox()).toEqual({ x: 0, y: 0, width, height });
+      await expect(video).toHaveCSS('object-fit', 'fill');
+      await checkCorners(video, false);
+    }
+    await page.keyboard.press('a');
+    await expect(video).toHaveCSS('object-fit', 'contain');
+    await expect(page.locator('.player-notice')).toContainText('Proporção original');
+    await page.addStyleTag({ content: '.player-hud{visibility:hidden}' });
+    await checkCorners(video);
+    await page.keyboard.press('Escape');
+    await expect(video).toHaveCSS('object-fit', 'contain');
+    await page.keyboard.press('Enter');
+    await expect(video).toHaveCSS('object-fit', 'contain'); // opção mantida ao reexpandir
+    await page.keyboard.press('a');
+    await expect(video).toHaveCSS('object-fit', 'fill');
+    await page.keyboard.press('Escape');
+    await expect(video).toHaveCSS('object-fit', 'contain');
+    await checkCorners(video);
+    await expect(page.locator('.guide-epg')).toBeVisible();
+    expect(await video.evaluate(v => v === window.initial && !v.paused && !v.muted && v.volume === 0.55)).toBe(true);
+    expect(requested).toContain(`12.${format}`);
+    expect(requested).not.toContain(format === 'ts' ? '12.m3u8' : '12.ts');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('video')).toHaveCount(0);
+  });
+}
+
+test('HUD da TV deixa livres o letreiro, a logo e a identificação inferior do sinal', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    window.PrimeNative = {
+      apiVersion: () => 2, mediaCover() {}, mediaStop() {},
+      mediaStart(id) { window.primeMediaEvent(id, 'playing', 0, 0, 0, ''); },
+    };
+  });
+  const catalog = data();
+  catalog.get_series = catalog.get_vod_streams = [];
+  catalog.get_live_streams[0].name = 'ANIMAL PLANET HD';
+  catalog.get_short_epg.epg_listings[0].title = 'Dra. Dee: Veterinária do Alasca';
+  await login(page, catalog, true);
+  await page.locator('.hero-actions .btn-primary').click();
+  await page.locator('.guide-screen').click();
+  await expect(page.locator('.player-title')).toHaveText('ANIMAL PLANET HD');
+  await expect(page.locator('.player-sub')).toContainText('Dra. Dee');
+  for (const [width, height] of [[854, 384], [2400, 1080], [1920, 1080], [1280, 720], [720, 320], [640, 360], [568, 264]]) {
+    await page.setViewportSize({ width, height });
+    const overlap = await page.evaluate(() => {
+      // Coordenadas normalizadas no sinal 16:9, sem as faixas da captura original.
+      const reserved = [[0, 0, .30, .20], [.81, 0, 1, .21], [.10, .77, .286, .895],
+        [0, .80, .15, 1], [.85, .80, 1, 1]];
+      const bad = [];
+      for (const node of document.querySelectorAll('.player-info, .player-hud button, .player-hud input')) {
+        if (!node.offsetWidth) continue;
+        const box = node.getBoundingClientRect();
+        if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) bad.push('fora da tela');
+        const ink = (node.querySelector('svg') || node).getBoundingClientRect();
+        if (reserved.some(([x, y, r, b]) => ink.left < r * innerWidth && ink.top < b * innerHeight &&
+            ink.right > x * innerWidth && ink.bottom > y * innerHeight)) bad.push(node.title || node.className);
+      }
+      return bad;
+    });
+    expect(overlap, `${width}×${height}`).toEqual([]);
+  }
+  await page.evaluate(() => {
+    document.querySelector('.player-title').textContent = 'Nome do canal '.repeat(15);
+    document.querySelector('.player-sub').textContent = 'Programa '.repeat(25);
+  });
+  const info = await page.locator('.player-info').boundingBox();
+  const close = await page.locator('.player-top-actions').boundingBox();
+  expect(info.x + info.width).toBeLessThan(close.x);
+  await page.locator('.player-top-actions button').click();
+  await expect(page.locator('.guide-screen')).toBeVisible();
+});
+
+test('Ver tudo por seção da Home e favoritos com controle remoto', async ({ page }) => {
+  await page.goto(`${origin}/index.html?demo=1`);
+  for (const [i, title, kind] of [[0, 'FILMES EM ALTA', 'vod'], [1, 'SÉRIES EM ALTA', 'series'], [2, 'CANAIS', 'live']]) {
+    const rail = page.locator('.rail-section').nth(i);
+    const keys = await rail.locator('[data-key]').evaluateAll(cards => cards.map(card => card.dataset.key));
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.every(key => key.startsWith(kind + ':'))).toBe(true);
+    await rail.getByText('Ver tudo').click();
+    await expect(page.locator('.catalog-title')).toHaveText(title);
+    expect(await page.locator('.grid [data-key]').evaluateAll(cards => cards.map(card => card.dataset.key))).toEqual(keys);
+    await page.evaluate(() => window.primeBack());
+    await expect(page.locator('.hero-title')).toBeVisible();
+  }
+  await go(page, 'tv');
+  const channel = page.locator('.ch-card').first();
+  await channel.focus();
+  await page.keyboard.press('ContextMenu');
+  await expect(channel.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-cat="fav"]').click();
+  await expect(page.locator('.ch-card')).toHaveCount(1);
+});
+
+test('entrada restaura o formulário no erro e mantém o carregamento até a última lista', async ({ page }) => {
+  const catalog = data();
+  catalog.login = { user_info: { auth: 0 } };
+  const calls = await prepareLogin(page, catalog);
+  await page.locator('.login-btn').click();
+  await expect(page.locator('.login-msg')).toContainText('inválidos');
+  await expect(page.locator('.field input').nth(1)).toHaveValue('teste');
+  catalog.login = data().login;
+  let finish;
+  catalog.get_series = new Promise(resolve => { finish = resolve; });
+  await page.locator('.login-btn').click();
+  await expect.poll(() => calls).toContain('get_series');
+  await expect(page.locator('.loading-screen[role="status"]')).toContainText('Carregando playlist');
+  await expect(page.locator('.loading-screen .login-title')).toHaveText('PRIME ON');
+  await expect(page.locator('.loading-screen img')).toHaveCount(0);
+  await expect(page.locator('.loading-screen .spinner')).toBeVisible();
+  await expect(page.locator('.login-form, .hero')).toHaveCount(0);
+  finish(data().get_series);
+  await expect(page.locator('.hero-title')).toHaveText('O Filme');
+  await expect(page.locator('.loading-screen')).toHaveCount(0);
+});
+
+test('Hero usa o fanart da ficha sem busca externa e a atualização automática respeita os três dias', async ({ page }) => {
+  await page.clock.install();
+  const catalog = data();
+  catalog.get_vod_categories.push({ category_id: 9, category_name: 'Lançamentos' });
+  catalog.get_vod_streams.push({ stream_id: 4, name: 'Estreia', category_id: 9, stream_icon: `${origin}/assets/img/hero.jpg` });
+  catalog.get_vod_info.info.backdrop_path = ['https://panel.test/inexistente.jpg'];
+  catalog.get_vod_info.info.fanart = `${origin}/assets/img/hist-1.jpg`;
+  const external = [];
+  page.on('request', req => { if (!['app.test', 'panel.test'].includes(new URL(req.url()).hostname)) external.push(req.url()); });
+  const calls = await login(page, catalog);
+  await expect(page.locator('.hero-title')).toHaveText('Estreia');
+  await expect(page.locator('.hero-dots button')).toHaveCount(1);
+  await expect(page.locator('.hero-media img')).toHaveAttribute('src', catalog.get_vod_info.info.fanart);
+  catalog.get_vod_streams[1].name = 'Nova estreia';
+  await page.clock.fastForward(71 * 3600000);
+  await expect(page.locator('.hero-title')).toHaveText('Estreia');
+  expect(calls.filter(action => action === 'login')).toHaveLength(1);
+  await page.clock.fastForward(61 * 60000);
+  await expect(page.locator('.hero-title')).toHaveText('Nova estreia');
+  expect(calls.filter(action => action === 'get_vod_streams')).toHaveLength(2);
+  expect(external).toEqual([]);
+});
+
+test('Hero escolhe pela proporção, mesmo quando o primeiro fundo válido é um pôster', async ({ page }) => {
+  await page.setViewportSize({ width: 838, height: 393 });
+  const catalog = data();
+  const poster = `${origin}/assets/img/poster-o-confronto.jpg`;
+  const wide = `${origin}/assets/img/hist-1.jpg`;
+  catalog.get_vod_categories[0].category_name = 'Lançamentos';
+  catalog.get_vod_streams = [
+    { stream_id: 1, category_id: 1, name: 'Título A', stream_icon: poster, backdrop_path: [poster, wide] },
+    { stream_id: 2, category_id: 1, name: 'Título B', stream_icon: poster, backdrop_path: [wide] },
+  ];
+  await login(page, catalog);
+  const image = page.locator('.hero-media img');
+  await expect(image).toHaveAttribute('src', wide);
+  await expect(image).toHaveCSS('object-fit', 'contain');
+  await expect(image).toHaveCSS('object-position', '100% 50%');
+  const frame = await image.boundingBox();
+  await expect(page.locator('.tile-card[data-key="vod:1"] .tile img')).toHaveAttribute('src', poster);
+  await page.locator('.hero-dots button').nth(1).click();
+  await expect(page.locator('.hero-title')).toHaveText('Título B');
+  await expect(image).toHaveAttribute('src', wide);
+  expect(await image.boundingBox()).toEqual(frame);
+});
+
+test('Hero nunca exibe capa: usa o ID do filme, encaixa o wallpaper e descarta o fundo anterior', async ({ page }) => {
+  const catalog = data();
+  const poster = `${origin}/assets/img/poster-ultimo-suspiro.jpg`;
+  const late = 'https://panel.test/imagem-atrasada.jpg';
+  const wallpaper = 'https://images.metahub.space/background/medium/tt1900432/img';
+  const gate = Promise.withResolvers();
+  const requested = Promise.withResolvers();
+  await page.route(late, async route => {
+    requested.resolve();
+    await gate.promise;
+    await route.fulfill({ path: resolve(root, 'assets/img/hist-2.jpg') });
+  });
+  await page.route(wallpaper, route => route.fulfill({ path: resolve(root, 'assets/img/hist-1.jpg') }));
+  catalog.get_vod_categories[0].category_name = 'Lançamentos';
+  catalog.get_vod_streams = [
+    { stream_id: 1, name: 'Primeiro', category_id: 1, backdrop_path: [late] },
+    { stream_id: 2, name: 'Segundo', category_id: 1, stream_icon: poster, imdb_id: 'tt1900432' },
+  ];
+  await login(page, catalog);
+  await requested.promise;
+  await page.evaluate(() => {
+    window.seen = [];
+    const log = changes => changes.forEach(change => change.addedNodes.forEach(node => window.seen.push(node.src)));
+    new MutationObserver(log).observe(document.querySelector('.hero-media'), { childList: true });
+  });
+  try {
+    await page.locator('.hero-dots button').nth(1).click();
+    await expect(page.locator('.hero-media img')).toHaveAttribute('src', wallpaper);
+  } finally { gate.resolve(); }
+  const image = page.locator('.hero-media img');
+  for (const [width, height] of [[838, 393], [1376, 768], [640, 360], [1920, 1080], [2400, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await expect(image).toHaveCSS('object-fit', 'contain');
+    // Ler os dois retângulos no mesmo frame durante o redimensionamento.
+    const { box, hero, aspect } = await image.evaluate(i => ({
+      box: i.getBoundingClientRect().toJSON(), hero: i.closest('.hero').getBoundingClientRect().toJSON(),
+      aspect: i.naturalWidth / i.naturalHeight,
+    }));
+    expect(box.width / box.height).toBeCloseTo(aspect, 3);
+    expect(box.y).toBeCloseTo(hero.y, 1);
+    expect(box.height).toBeCloseTo(hero.height, 1);
+    expect(box.x).toBeGreaterThanOrEqual(hero.x);
+    expect(box.right).toBeCloseTo(hero.right, 1);
+  }
+  expect(await page.evaluate(() => window.seen)).toEqual([wallpaper]);
+  await expect(page.locator('.hero-title')).toHaveText('Segundo');
+  await page.getByText('Mais informações').click();
+  await expect(page.locator('.detail-title')).toHaveText('Segundo');
+  await expect(page.locator('.detail-bg img')).toHaveAttribute('src', wallpaper);
+  await expect(page.locator('.detail-poster img')).toHaveAttribute('src', poster);
+});
+
+test('Hero e ficha de Chick Flick: imagem horizontal em movie_image, cache ao navegar e capa só no card', async ({ page }) => {
+  const catalog = data();
+  const name = 'Chick Flick [Lançamento]';
+  const poster = `${origin}/assets/img/poster-o-confronto.jpg`;
+  const scene = 'https://panel.test/cena.jpg';
+  catalog.get_vod_streams[0] = { stream_id: 3, name, stream_icon: poster, year: 2023 };
+  catalog.get_vod_info = { info: { cover_big: poster, backdrop_path: [poster], movie_image: scene, plot: 'Ficha completa.' } };
+  const external = [];
+  page.on('request', req => { if (!['app.test', 'panel.test'].includes(new URL(req.url()).hostname)) external.push(req.url()); });
+  let loads = 0;
+  await page.route(scene, route => {
+    loads++;
+    return route.fulfill({ body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#777"/></svg>',
+      contentType: 'image/svg+xml', headers: { 'cache-control': 'no-store' } });
+  });
+  const calls = await login(page, catalog);
+  const hero = page.locator('.hero-media img');
+  await expect(hero).toHaveAttribute('src', scene);
+  await expect(hero).toHaveCSS('object-fit', 'contain');
+  await expect(page.locator('.hero-title')).toHaveText(name);
+  await expect(page.locator('.tile-card[data-key="vod:3"] .tile img')).toHaveAttribute('src', poster);
+  await hero.evaluate(image => { window.scene = image; });
+  await page.getByText('Mais informações').click();
+  await expect(page.locator('.detail-plot')).toHaveText('Ficha completa.');
+  await expect(page.locator('.detail-bg img')).toHaveAttribute('src', scene);
+  expect(await page.locator('.detail-bg img').evaluate(i => i === window.scene)).toBe(true);
+  await expect(page.locator('.detail-poster img')).toHaveAttribute('src', poster);
+  await page.locator('.detail-close').click();
+  await expect(page.locator('.hero-plot')).toHaveText('Ficha completa.');
+  await expect(hero).toHaveAttribute('src', scene);
+  expect(await hero.evaluate(i => i === window.scene)).toBe(true);
+  expect(loads).toBe(1);
+  expect(calls.filter(a => a === 'get_vod_info')).toHaveLength(1);
+  expect(external).toEqual([]);
+});
+
+test('Hero: a arte final da ficha substitui a da lista mesmo com URL repetida em outro campo', async ({ page }) => {
+  const catalog = data();
+  const first = `${origin}/assets/img/hist-1.jpg`;
+  const final = `${origin}/assets/img/hist-2.jpg`;
+  catalog.get_vod_streams[0] = { stream_id: 3, name: 'A Minha História Já Fala Por Mim', backdrop_path: [first] };
+  const gate = Promise.withResolvers();
+  catalog.get_vod_info = gate.promise;
+  const calls = await login(page, catalog);
+  const hero = page.locator('.hero-media img');
+  try { await expect(hero).toHaveAttribute('src', first); }
+  finally { gate.resolve({ info: { backdrop_path: [final], movie_image: final, plot: 'Sinopse da ficha' } }); }
+  await expect(hero).toHaveAttribute('src', final);
+  await page.getByText('Mais informações').click();
+  await expect(page.locator('.detail-bg img')).toHaveAttribute('src', final);
+  await page.locator('.detail-close').click();
+  await expect(page.locator('.hero-plot')).toHaveText('Sinopse da ficha');
+  await expect(hero).toHaveAttribute('src', final);
+  expect(calls.filter(a => a === 'get_vod_info')).toHaveLength(1);
+  // Uma playlist renovada pode reutilizar o mesmo stream_id em outro filme.
+  catalog.get_vod_streams[0] = { stream_id: 3, name: 'Outro título' };
+  catalog.get_vod_info = { info: { backdrop_path: first, plot: 'Novo filme.' } };
+  await page.locator('.header .avatar').click();
+  await page.getByText('Atualizar playlist', { exact: true }).click();
+  await expect(page.locator('.hero-title')).toHaveText('Outro título');
+  await expect(hero).toHaveAttribute('src', first);
+});
+
+test('Hero na ponte Android: ignora falso backdrop vertical, busca pelo nome e ano sem dados Xtream e reaproveita o ID', async ({ page }) => {
+  await page.addInitScript(() => { window.PrimeNative = { apiVersion: () => 2 }; });
+  const catalog = data();
+  catalog.get_vod_streams[0].name = 'Encanto da Manhã [Lançamento] (DUAL ÁUDIO) - 4K HDR';
+  catalog.get_vod_streams[0].stream_icon = `${origin}/assets/img/poster-ultimo-suspiro.jpg`;
+  catalog.get_vod_info.info.backdrop_path = [`${origin}/assets/img/poster-o-confronto.jpg`];
+  const lookups = [];
+  await page.route(`${origin}/wallpaper-api`, route => {
+    const headers = route.request().headers();
+    lookups.push([headers['x-prime-catalog'], headers['x-prime-endpoint'], headers.referer]);
+    return route.fulfill({ json: { metas: [
+      { name: 'Encanto da Manhã', id: 'tt1990001', year: 1990 },
+      { name: 'Encanto da Manhã', id: 'tt2025001', year: 2025 },
+    ] } });
+  });
+  const wallpaper = 'https://images.metahub.space/background/medium/tt2025001/img';
+  await page.route(wallpaper, route => route.fulfill({ path: resolve(root, 'assets/img/hero.jpg') }));
+  const calls = await login(page, catalog, true);
+  const image = page.locator('.hero-media img');
+  await expect(image).toHaveAttribute('src', wallpaper);
+  await expect(image).toHaveCSS('object-fit', 'contain');
+  await expect(page.locator('.hero-title')).toHaveText(catalog.get_vod_streams[0].name);
+  await expect(page.locator('.tile-card[data-key="vod:3"] .tile img')).toHaveAttribute('src', catalog.get_vod_streams[0].stream_icon);
+  await page.getByText('Mais informações').click();
+  await expect(page.locator('.detail-bg img')).toHaveAttribute('src', wallpaper);
+  await page.locator('.detail-close').click();
+  await expect(image).toHaveAttribute('src', wallpaper);
+  await page.reload();
+  await expect(image).toHaveAttribute('src', wallpaper);
+  expect(lookups).toEqual([['https://v3-cinemeta.strem.io/catalog/movie/top/search=Encanto%20da%20Manh%C3%A3.json', undefined, undefined]]);
+  expect(calls.filter(c => c === 'get_vod_info')).toHaveLength(1);
+});
+
+test('Hero sem correspondência segura não usa a capa nem arte de outro filme; o catálogo continua acessível', async ({ page }) => {
+  const catalog = data();
+  const cover = `${origin}/assets/img/poster-o-confronto.jpg`;
+  catalog.get_vod_streams[0].stream_icon = cover;
+  catalog.get_vod_info.info.cover_big = cover;
+  catalog.get_vod_info.info.backdrop_path = JSON.stringify([cover]);
+  const hits = [];
+  await page.route('https://v3-cinemeta.strem.io/**', route => {
+    hits.push(route.request().url());
+    return route.fulfill({ json: { metas: [
+      { name: 'O Filme', year: 1988, id: 'tt1988001' }, { name: 'Outro filme', year: 2025, id: 'tt2025001' },
+    ] }, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await login(page, catalog);
+  await expect.poll(() => hits.length).toBe(1);
+  await expect(page.locator('.hero-media img, .hero-wash, .hero-poster')).toHaveCount(0);
+  await expect(page.locator('.hero-plot')).toHaveText('Uma sinopse completa.');
+  await page.getByText('Mais informações').click();
+  await expect(page.locator('.detail-poster img')).toHaveAttribute('src', cover);
+  await expect(page.locator('.detail-bg img')).toHaveCount(0);
+});
+
+test('Hero não bloqueia em uma ficha lenta e dá prioridade ao wallpaper válido do próprio painel', async ({ page }) => {
+  await page.clock.install();
+  const catalog = data();
+  const poster = `${origin}/assets/img/poster-o-confronto.jpg`;
+  const backdrop = `${origin}/assets/img/hist-2.jpg`;
+  const wallpaper = 'https://images.metahub.space/background/medium/tt1838299/img';
+  const details = Promise.withResolvers();
+  catalog.get_vod_streams[0].imdb_id = 'tt1838299';
+  catalog.get_vod_streams[0].stream_icon = poster;
+  catalog.get_vod_info = details.promise;
+  await page.route(wallpaper, route => route.fulfill({ path: resolve(root, 'assets/img/hist-1.jpg') }));
+  const calls = await login(page, catalog);
+  await expect.poll(() => calls).toContain('get_vod_info');
+  const img = page.locator('.hero-media img');
+  await expect(img).toHaveCount(0);
+  try {
+    await page.clock.fastForward(2700);
+    await expect(img).toHaveAttribute('src', wallpaper);
+  } finally { details.resolve({ info: { wallpaper: backdrop, plot: 'Ficha completa' } }); }
+  await expect(img).toHaveAttribute('src', backdrop);
+  await expect(page.locator('.hero-plot')).toHaveText('Ficha completa');
+});
+
+test('Hero rejeita uma resposta vertical mesmo quando o catálogo a identifica como wallpaper', async ({ page }) => {
+  const catalog = data();
+  const wallpaper = 'https://images.metahub.space/background/medium/tt1113333/img';
+  catalog.get_vod_info.info.imdb_id = 'tt1113333';
+  await page.route(wallpaper, route => route.fulfill({ path: resolve(root, 'assets/img/poster-o-confronto.jpg') }));
+  const loaded = page.waitForResponse(wallpaper);
+  await login(page, catalog);
+  await (await loaded).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page.locator('.hero-media img')).toHaveCount(0);
+  await expect(page.locator('.hero-actions .btn-primary')).toBeEnabled();
+});
+
+test('Info abre programação por dia além dos 12 primeiros itens, sem lotar o card ou exceder 72 horas', async ({ page }) => {
+  const catalog = data();
+  const now = Date.now();
+  const oneHour = 3600000;
+  catalog.get_short_epg.epg_listings[0].start_timestamp = now - oneHour;
+  catalog.get_short_epg.epg_listings[0].stop_timestamp = now + oneHour;
+  catalog.get_simple_data_table = { epg_listings: [
+    { title: 'Quarto dia', start_timestamp: now + 73 * oneHour },
+    ...Array.from({ length: 17 }, (_, n) => ({
+      title: `Programa ${n + 1}`, start_timestamp: now + (1 + n * 4) * oneHour,
+      stop_timestamp: n === 16 ? 0 : now + (5 + n * 4) * oneHour,
+    })),
+  ] };
+  const calls = await login(page, catalog);
+  await go(page, 'tv');
+  const channel = page.locator('.ch-card').first();
+  await expect(channel.locator('.ch-epg')).toHaveText('Jornal do dia');
+  await expect(channel).not.toContainText('Programa 1');
+  expect(calls).not.toContain('get_simple_data_table');
+  await channel.focus();
+  await page.keyboard.press('i');
+  await expect(page.locator('.guide-now')).toHaveText('Jornal do dia');
+  await expect(page.locator('.guide-title')).toHaveCount(18);
+  await expect(page.locator('.guide-title').nth(1)).toHaveText('Programa 1');
+  await expect(page.locator('.guide-title').last()).toHaveText('Programa 17');
+  await expect(page.locator('.guide-time').nth(1)).toHaveText(/\d\d:\d\d – \d\d:\d\d/);
+  await expect(page.locator('.guide-day').first()).toHaveText(/\d\d\/\d\d/);
+  await expect(page.locator('.guide-note')).toContainText('Programação parcial');
+  await expect(page.locator('.guide')).not.toContainText('Quarto dia');
+  await expect(page.locator('.guide-channels')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.guide-screen')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.guide-program').first()).toBeFocused();
+  for (let i = 0; i < 17; i++) await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.guide-program').last()).toBeFocused();
+  await expect(page.locator('.guide-program').last()).toBeInViewport();
+  catalog.get_short_epg = catalog.get_simple_data_table = { epg_listings: [] };
+  await page.evaluate(() => { location.hash = '#/detalhe/live/140'; });
+  await expect(page.locator('.guide-note')).toHaveText('Programação indisponível no momento.');
+  await expect(page.locator('.guide-program')).toHaveCount(0);
+});
+
+test('segurar Enter alterna uma vez, mesmo com repetição, e o toque curto continua abrindo o item', async ({ page }) => {
+  await page.clock.install();
+  await page.goto(`${origin}/index.html?demo=1`);
+  const hold = async target => {
+    await target.focus();
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.clock.fastForward(750);
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+  };
+  await expect(page.locator('.hero-actions .btn-primary')).toBeFocused();
+  const movie = page.locator('.tile-card[data-key="vod:130"]');
+  await hold(movie);
+  await expect(movie.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+  await hold(movie);
+  await expect(movie.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'false');
+  await go(page, 'series');
+  const series = page.locator('.poster-card').first();
+  await hold(series);
+  await expect(series.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.detail-title')).toHaveText('CIDADE ESCURA');
+  await page.keyboard.press('Escape');
+  await go(page, 'watchlist');
+  await expect(page.locator('.poster-card')).toHaveCount(1);
+  await hold(page.locator('.poster-card'));
+  await expect(page.locator('.poster-card')).toHaveCount(0);
+  await go(page, 'tv');
+  const channel = page.locator('.ch-card').first();
+  await hold(channel);
+  await expect(channel.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.player')).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.player.is-preview:not(.is-fill)')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await go(page, 'home');
+  await expect(page.locator('.hero-actions .btn-primary')).toBeFocused();
+  await hold(page.locator('.hist-card').first());
+  await expect(page.locator('.toasts')).toContainText('Canal removido dos favoritos');
+});
+
+test.describe('Tela de toque', () => {
+  test.use({ hasTouch: true });
+  test('QR Code no celular: toque no PNG original abre o destino sem substituir o login', async ({ page, context }) => {
+    // A página aberta pelo link também fica inteiramente local ao teste.
+    await context.route('**/*', route => route.fulfill({ contentType: 'text/html', body: '' }));
+    await page.setViewportSize({ width: 838, height: 393 });
+    await page.goto(`${origin}/index.html`);
+    const qr = page.getByRole('link', { name: /QR Code/ });
+    const image = qr.locator('img');
+    await expect(image).toHaveAttribute('src', './assets/img/wa-link-dlcvup-qr.png');
+    await expect(image).toHaveJSProperty('naturalWidth', 1024);
+    const bytes = readFileSync(resolve(root, 'assets/img/wa-link-dlcvup-qr.png'));
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe('9e4ba7c0b6ed9a657401dcd2a406a789115c8a24ef480e301b50c1023077936e');
+    await page.locator('.field input').first().fill('panel.test');
+    const opened = page.waitForEvent('popup');
+    await image.tap();
+    const tab = await opened;
+    await expect(tab).toHaveURL('https://wa.link/dlcvup');
+    expect(await tab.evaluate(() => [window.opener, document.referrer])).toEqual([null, '']);
+    await tab.close();
+    await expect(page.locator('.field input').first()).toHaveValue('panel.test');
+  });
+
+  test('QR Code na TV: somente a imagem, sem link, foco ou ação por toque', async ({ page, context }) => {
+    await page.addInitScript(() => { window.PrimeNative = { canOpenQuickAccess: () => false }; });
+    await page.goto(`${origin}/index.html`);
+    const qr = page.getByRole('img', { name: /QR Code/ });
+    await expect(qr.locator('img')).toHaveJSProperty('naturalHeight', 1024);
+    await expect(qr.locator('strong')).toHaveText('QR CODE');
+    await expect(qr.locator('span')).toHaveText('ACESSO RÁPIDO');
+    await expect(qr).toHaveJSProperty('tabIndex', -1);
+    await expect(page.locator('a, .login-qr[data-focus], .login-qr button')).toHaveCount(0);
+    const login = page.url();
+    await qr.tap();
+    await qr.click();
+    await expect(page).toHaveURL(login);
+    expect(context.pages()).toHaveLength(1);
+    await page.locator('.login-btn').focus();
+    await page.keyboard.press('ArrowRight');
+    // O controle continua navegando pelos campos, sem parar no QR.
+    await expect(page.locator('.field input').last()).toBeFocused();
+  });
+
+  test('toque longo não abre o item ao soltar; deslizar não adiciona', async ({ page }) => {
+    await page.goto(`${origin}/index.html?demo=1`);
+    await go(page, 'filmes');
+    const client = await page.context().newCDPSession(page);
+    const movie = page.locator('.poster-card').first();
+    const bounds = await movie.boundingBox();
+    const x = bounds.x + bounds.width / 2;
+    const y = bounds.y + bounds.height / 2;
+    const touch = (type, dx = 0) => client.send('Input.dispatchTouchEvent', {
+      type, touchPoints: type === 'touchEnd' ? [] : [{ x: x + dx, y }],
+    });
+    await touch('touchStart');
+    await expect(movie.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+    await touch('touchEnd');
+    await expect(movie.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+    await touch('touchStart');
+    await touch('touchMove', 36);
+    await touch('touchEnd');
+    await expect(movie.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+    await movie.tap();
+    await expect(page.locator('.detail-title')).toHaveText('SOMBRA DA NOITE');
+  });
+});
+
+// Saídas HDMI de 720p, 1080p e 4K. O WebView trabalha com pixels lógicos,
+// não com a resolução física anunciada pelo aparelho.
+for (const [device, model, width, height, scale] of [
+  ['TV Box', 'Android 9', 640, 360, 2],
+  ['Stick', 'Android 11; AFTMM', 1280, 720, 1.5],
+  ['TV', 'Android 12; Android TV', 1920, 1080, 2],
+]) test.describe(`Encaixe HDMI — ${device}`, () => {
+  test.use({ viewport: { width, height }, deviceScaleFactor: scale, isMobile: true,
+    userAgent: `Mozilla/5.0 (Linux; ${model}; wv) AppleWebKit/537.36` });
+  test('login, QR e controle dentro da área visível', async ({ page }, info) => {
+    if (device === 'TV Box') {
+      // Simular a ausência de inset nos WebViews anteriores ao Chromium 87.
+      await page.route(`${origin}/css/*.css`, route => {
+        const file = new URL(route.request().url()).pathname.split('/').pop();
+        const css = readFileSync(resolve(root, 'css', file), 'utf8');
+        return route.fulfill({ contentType: 'text/css', body: css.replace(/\binset:[^;{}]+;?/g, '') });
+      });
+    }
+    // O Stick também precisa ser reconhecido quando o firmware anuncia toque.
+    await page.addInitScript(touch => {
+      window.PrimeNative = { canOpenQuickAccess: () => touch, readUsers: () => '' };
+    }, device === 'Stick');
+    await page.goto(`${origin}/index.html`);
+    await expect(page.locator('#splash')).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready.then(() => {}));
+    const code = page.locator('.login-qr');
+    await expect(code).toHaveAttribute('role', 'img');
+    await expect(code.locator('img')).toHaveJSProperty('naturalWidth', 1024);
+    await expect(code).toHaveJSProperty('tabIndex', -1);
+    const safe = async selector => {
+      const rect = await page.locator(selector).boundingBox();
+      expect(rect, selector).not.toBeNull();
+      expect(rect.x, selector).toBeGreaterThanOrEqual(.05 * width - 1);
+      expect(rect.y, selector).toBeGreaterThanOrEqual(.05 * height - 1);
+      expect(rect.x + rect.width, selector).toBeLessThanOrEqual(.95 * width + 1);
+      expect(rect.y + rect.height, selector).toBeLessThanOrEqual(.95 * height + 1);
+      return rect;
+    };
+    const card = await safe('.login-card');
+    const users = await safe('.login-users');
+    const enter = await safe('.login-btn');
+    const qr = await safe('.login-qr');
+    const matrix = await safe('.login-qr-code');
+    expect(card.x + card.width / 2).toBeCloseTo(width / 2, 0);
+    expect(card.y + card.height / 2).toBeCloseTo(height / 2, 0);
+    expect(users.y).toBeCloseTo(enter.y, 0);
+    expect(users.x + users.width).toBeLessThan(card.x);
+    expect(qr.x).toBeGreaterThan(card.x + card.width);
+    expect(matrix.width).toBeCloseTo(matrix.height, 0);
+    expect(matrix.width).toBeGreaterThan(.14 * width);
+    // Gerar o PNG de 3840 × 2160 por software pode levar mais tempo que uma
+    // ação de controle. Não alterar os prazos de navegação ou de foco.
+    test.setTimeout(35000);
+    await info.attach('login', { body: await page.screenshot({ timeout: 15000 }), contentType: 'image/png' });
+
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.locator('.login-users')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.users-empty')).toBeVisible();
+    await safe('.users-panel');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.field input').first()).toBeFocused();
+    for (const target of ['input[autocomplete=username]', 'input[type=password]', '.login-btn', 'button.login-link']) {
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator(target)).toBeFocused();
+    }
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.hero-actions .btn-primary')).toBeFocused();
+    await safe('.header .brand');
+    await safe('.header .avatar');
+  });
+});
+
+test('Usuários fica à esquerda e o teclado não desloca o formulário de login', async ({ page }) => {
+  await page.goto(`${origin}/index.html`);
+  await expect(page.locator('#splash')).toHaveCount(0);
+  const userButton = page.getByRole('button', { name: 'USUÁRIOS' });
+  const card = page.locator('.login-card');
+  const qr = page.locator('.login-qr');
+  const password = page.locator('.field input').last();
+  for (const [width, height] of [[1376, 768], [800, 450], [640, 360], [720, 320], [568, 320], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(() => document.querySelector('.login').offsetHeight === innerHeight);
+    const button = await userButton.boundingBox();
+    const entry = await page.locator('.login-btn').boundingBox();
+    expect(button.x).toBeGreaterThanOrEqual(0);
+    expect(button.x + button.width).toBeLessThan(entry.x);
+    expect(button.y).toBeCloseTo(entry.y, 0);
+    expect(entry.y + entry.height).toBeLessThan(height);
+    const initial = await card.boundingBox();
+    const code = await qr.boundingBox();
+    if (width === 1376) expect([code.x, code.y, code.width, code.height].map(Math.round)).toEqual([1053, 203, 266, 330]);
+    if (width > height) expect(code.x).toBeGreaterThan(initial.x + initial.width);
+    else expect(code.y).toBeGreaterThan(initial.y + initial.height);
+    expect(code.x + code.width).toBeLessThan(width);
+    expect(code.y + code.height).toBeLessThan(height);
+    await password.focus();
+    await page.setViewportSize({ width, height: Math.round(height * .52) });
+    await page.keyboard.type('exemplo');
+    expect(await card.boundingBox()).toEqual(initial);
+    expect(await userButton.boundingBox()).toEqual(button);
+    expect(await qr.boundingBox()).toEqual(code);
+    await page.setViewportSize({ width, height });
+  }
+  await page.locator('.field input').first().focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(userButton).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.users-empty')).toContainText('Nenhum usuário salvo');
+  await page.evaluate(() => window.primeBack());
+  await expect(userButton).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.field input').first()).toBeFocused();
+});
+
+test('Usuários: sair, reabrir, trocar e remover somente a conta selecionada', async ({ page }) => {
+  test.setTimeout(30000);
+  const catalog = data();
+  const calls = await login(page, catalog);
+  const logout = async () => {
+    await page.locator('.header .avatar').click();
+    await page.getByText('Sair da conta').click();
+    await expect(page.locator('.login-form')).toBeVisible();
+  };
+  const accounts = page.locator('.users-select');
+  await logout();
+  await page.reload();
+  await page.locator('.login-users').click();
+  await expect(accounts).toHaveCount(1);
+  await expect(accounts).toHaveText('testehttps://panel.test');
+  await expect(accounts).toBeFocused();
+  await expect(page.locator('.users-layer')).not.toContainText('simulado');
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain('simulado');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.hero-title')).toBeVisible();
+  expect(calls.filter(action => action === 'login')).toHaveLength(2);
+  await logout();
+  await page.locator('.field input').nth(0).fill('https://panel.test/');
+  await page.locator('.field input').nth(1).fill('outra');
+  await page.locator('.field input').nth(2).fill('dado-de-teste');
+  await page.locator('.login-btn').click();
+  await expect(page.locator('.header .avatar')).toHaveText('OU');
+  await logout();
+  await page.locator('.login-users').click();
+  await expect(accounts).toHaveCount(2);
+  await expect(accounts.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(accounts.last()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.header .avatar')).toHaveText('TE');
+  await logout();
+  await page.locator('.login-users').click();
+  await expect(accounts.first()).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  const remove = page.locator('.users-remove').first();
+  await expect(remove).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(remove).toHaveText('Confirmar');
+  await page.keyboard.press('Enter');
+  await expect(accounts).toHaveCount(1);
+  await expect(accounts).toContainText('outra');
+  await page.reload();
+  await page.locator('.login-users').click();
+  await expect(accounts).toHaveCount(1);
+  catalog.login = { user_info: { auth: 0 } };
+  await accounts.click();
+  await expect(page.locator('.login-msg')).toContainText('inválidos');
+  await expect(page.locator('.field input').last()).toHaveValue('');
+  await expect(page.locator('.field input').nth(1)).toHaveValue('outra');
+});
+
+test('guia por controle: categoria, EPG, mesma transmissão e retorno ao card e à Home', async ({ page }) => {
+  await page.goto(`${origin}/index.html?demo=1`);
+  const history = page.locator('.hist-card[data-key="live:1"]');
+  await history.click();
+  const guide = page.locator('.player.is-preview');
+  await expect(guide.locator('button, [role=button], img[src*="prime-on-"]')).toHaveCount(0);
+  await expect(guide.locator('.guide-name')).toHaveText('TV GLOBO HD');
+  await expect(guide.locator('.guide-program')).toHaveCount(6);
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('.guide-category')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.guide-category')).toHaveText('ESPORTES');
+  await expect(page.locator('.guide-name')).toHaveText('ESPN');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.guide-name')).toHaveText('SPORTV');
+  await expect(guide.locator('.signal-name')).toHaveText('SPORTV');
+  await page.keyboard.press('i');
+  await expect(page.locator('.guide-program').first()).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.player-title')).toHaveText('SPORTV');
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator('.player-title')).toHaveText('ESPN');
+  await page.keyboard.press('Escape');
+  await expect(guide.locator('.guide-name')).toHaveText('ESPN');
+  await expect(guide.locator('.guide-channels')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(history).toBeFocused();
+  await page.locator('.search-field').click();
+  await page.locator('.search-input-wrap input').fill('Globo HD');
+  await page.locator('.search-overlay .ch-card').first().click();
+  await expect(guide.locator('.guide-name')).toHaveText('TV GLOBO HD');
+  await expect(page.locator('.search-overlay')).toHaveCount(0);
+  await page.evaluate(() => window.primeBack());
+  await go(page, 'tv');
+  await page.locator('[data-cat="news"]').click();
+  const selected = page.locator('.ch-card').nth(1);
+  await selected.click();
+  await expect(page.locator('.guide-category')).toHaveText('NOTÍCIAS');
+  await page.evaluate(() => window.primeBack());
+  await expect(selected).toBeFocused();
+});
+
+test('EPG independe de vídeo com erro e descarta horários atrasados ao trocar de canal', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.PrimeNative = {
+      apiVersion: () => 2,
+      mediaStart(id) { setTimeout(() => window.primeMediaEvent?.(id, 'error', 0, 0, 0, 'network'), 10); },
+      mediaStop() {},
+    };
+  });
+  const gate = Promise.withResolvers();
+  const now = Date.now();
+  const catalog = data();
+  catalog.get_simple_data_table = gate.promise;
+  catalog.get_short_epg = [{ title: 'Ainda no ar', start: now - 10000, stop: now + 60000, desc: 'Noticiário' }];
+  const calls = await login(page, catalog, true);
+  await go(page, 'tv');
+  await page.locator('.ch-card').first().click();
+  await expect.poll(() => calls).toContain('get_simple_data_table');
+  await expect(page.locator('.guide-status')).toHaveText('Transmissão indisponível.');
+  await expect(page.locator('.player button')).toHaveCount(0);
+  await expect(page.locator('.guide-title').first()).toHaveText('Ainda no ar');
+  await expect(page.locator('.guide-desc').first()).toHaveText('Noticiário');
+  catalog.get_simple_data_table = { data: { programs: [{ title: 'Agenda do segundo', start: now + 60000, end: now + 120000 }] } };
+  await page.locator('.guide-channel[data-index="1"]').click();
+  await expect(page.locator('.guide-title').last()).toHaveText('Agenda do segundo');
+  gate.resolve([{ title: 'Resposta antiga', start: now + 60000, stop: now + 180000 }]);
+  await page.waitForTimeout(250);
+  await expect(page.locator('.guide-epg')).not.toContainText('Resposta antiga');
+  await expect(page.locator('.guide-name')).toHaveText('Canal 2');
+  await page.evaluate(() => window.primeSuspend());
+  await expect(page.locator('.player')).toHaveCount(0);
+});
+
+test.describe('Toque no guia de TV', () => {
+  test.use({ hasTouch: true });
+  test('toques no vídeo mostram o HUD sem pausar nem retomar a transmissão', async ({ page }) => {
+    await page.clock.install();
+    await page.goto(`${origin}/index.html?demo=1#/tv`);
+    await page.locator('.ch-card').first().tap();
+    await page.locator('.guide-screen').tap();
+    const player = page.locator('.player');
+    const button = player.locator('.pbtn.is-main');
+    await expect(button).toHaveAttribute('aria-label', 'Pausar');
+    await page.clock.fastForward(3500);
+    await expect(player).toHaveClass(/is-idle/);
+    await player.locator('.player-frame').tap();
+    await expect(player).not.toHaveClass(/is-idle/);
+    await player.locator('.player-frame').tap();
+    await expect(button).toHaveAttribute('aria-label', 'Pausar');
+    await button.tap();
+    await expect(button).toHaveAttribute('aria-label', 'Reproduzir');
+    await player.locator('.player-frame').tap();
+    await expect(button).toHaveAttribute('aria-label', 'Reproduzir');
+    await button.tap();
+    await expect(button).toHaveAttribute('aria-label', 'Pausar');
+  });
+
+  test('prévia acima da programação, sem botões, e ida e volta ao vídeo por toque', async ({ page }) => {
+    await page.goto(`${origin}/index.html?demo=1#/tv`);
+    await page.locator('.ch-card').first().tap();
+    const guide = page.locator('.player.is-preview');
+    for (const [width, height] of [[1376, 768], [800, 450], [640, 360], [720, 320], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      const box = await guide.locator('.guide-screen').boundingBox();
+      const epg = await guide.locator('.guide-epg').boundingBox();
+      expect(box.width / box.height).toBeCloseTo(16 / 9, 2);
+      expect(epg.y).toBeGreaterThanOrEqual(box.y + box.height);
+      expect(epg.height).toBeGreaterThan(100);
+      expect(epg.y + epg.height).toBeLessThanOrEqual(height);
+      await expect(guide.locator('.is-current')).toBeInViewport();
+      await expect(guide.locator('button, [role=button]')).toHaveCount(0);
+    }
+    await page.locator('.guide-channel[data-index="1"]').tap();
+    await expect(guide.locator('.signal-name')).toHaveText('ESPN');
+    await guide.locator('.guide-screen').tap();
+    await expect(page.locator('.player-title')).toHaveText('ESPN');
+    await page.locator('.player-top-actions button').tap();
+    await expect(guide.locator('.guide-title').first()).toHaveText('SportsCenter');
+    await page.locator('.guide-channel[aria-selected=true]').tap();
+    await expect(page.locator('.player-title')).toHaveText('ESPN');
+    await page.locator('.player-top-actions button').tap();
+    await guide.locator('.guide-brand').tap();
+    await expect(page.locator('.player')).toHaveCount(0);
+  });
+});

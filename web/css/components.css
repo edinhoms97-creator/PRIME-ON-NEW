@@ -1,0 +1,210 @@
+/* ==========================================================================
+   PRIME ON — componentes: botões, badges, cards, sidebar, estados
+   ========================================================================== */
+
+/* -------------------------------------------------------------- botões -- */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:.55rem;
+  height:2.9rem;padding:0 1.45rem;border-radius:.55rem;
+  font-size:.9375rem;font-weight:600;letter-spacing:.01em;white-space:nowrap;
+  border:1px solid transparent;
+  transition:transform var(--t-fast) var(--ease),background var(--t-fast) var(--ease),
+             border-color var(--t-fast) var(--ease),color var(--t-fast) var(--ease),box-shadow var(--t-fast) var(--ease);
+}
+.btn svg{width:1.125rem;height:1.125rem;flex:0 0 auto}
+.btn:active{transform:scale(.975)}
+.btn:focus-visible,.btn.is-focus{box-shadow:var(--focus-glow)}
+
+.btn-primary{background:var(--grad-metal);color:#0a0a0a;box-shadow:0 .35rem 1.4rem rgba(255,255,255,.14)}
+.btn-primary:hover{background:#fff;box-shadow:0 .5rem 1.8rem rgba(255,255,255,.24)}
+.btn-ghost{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.28);color:#fff}
+.btn-ghost:hover{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.5)}
+.btn-quiet{background:transparent;color:var(--txt-2);padding:0 .8rem}
+.btn-quiet:hover{color:#fff;background:rgba(255,255,255,.07)}
+.btn-sm{height:2.25rem;padding:0 1rem;font-size:.8125rem;border-radius:.45rem}
+.btn-lg{height:3.2rem;padding:0 1.9rem;font-size:1rem}
+.btn-block{width:100%}
+.btn[disabled]{opacity:.45;pointer-events:none}
+
+/* -------------------------------------------------------------- badges -- */
+.badge{
+  display:inline-flex;align-items:center;gap:.35rem;
+  height:1.55rem;padding:0 .6rem;border-radius:.3rem;
+  font-size:.6875rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;
+  color:#fff;background:rgba(255,255,255,.14);white-space:nowrap;
+}
+.badge-outline{background:transparent;border:1px solid rgba(255,255,255,.45);font-weight:600}
+.badge-live{background:rgba(10,10,10,.72);border:1px solid rgba(255,255,255,.18);font-size:.625rem;height:1.35rem;padding:0 .45rem;letter-spacing:.08em;backdrop-filter:blur(.4rem)}
+.badge-live .pulse{width:.32rem;height:.32rem;border-radius:50%;background:#fff}
+.badge-tag{position:absolute;top:.5rem;right:.5rem;background:rgba(10,10,10,.78);border:1px solid rgba(255,255,255,.2);height:1.35rem;font-size:.625rem;letter-spacing:.06em;backdrop-filter:blur(.4rem)}
+.badge-rating{background:rgba(10,10,10,.8);border:1px solid rgba(255,255,255,.22);height:1.5rem;font-size:.7rem;letter-spacing:0;text-transform:none;font-weight:600}
+.badge-rating .star{color:#fff;font-size:.75rem;line-height:1}
+
+/* --------------------------------------------------------- sidebar cats -- */
+.sidebar{
+  flex:0 0 var(--sidebar-w);width:var(--sidebar-w);min-height:0;
+  overflow-y:auto;overflow-x:hidden;
+  padding:.5rem 1.35rem 2.5rem var(--shell-x);
+}
+.side-search{
+  display:flex;align-items:center;gap:.55rem;height:2.75rem;
+  padding:0 .9rem 0 1rem;margin-bottom:1.35rem;
+  border-radius:.6rem;border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.03);
+  transition:border-color var(--t) var(--ease),background var(--t) var(--ease);
+}
+.side-search:focus-within{border-color:var(--line-3);background:rgba(255,255,255,.06)}
+.side-search svg{width:1.05rem;height:1.05rem;color:var(--txt-3);flex:0 0 auto}
+.side-search input{flex:1;min-width:0;border:0;background:none;outline:none;font-size:.8125rem;color:var(--txt)}
+.side-search input::placeholder{color:var(--txt-3)}
+
+.side-list{display:flex;flex-direction:column;gap:.55rem}
+.side-cat{
+  display:flex;align-items:center;justify-content:space-between;gap:.6rem;
+  min-height:2.65rem;padding:.45rem 1rem;border-radius:.55rem;
+  border:1px solid rgba(255,255,255,.07);
+  background:rgba(255,255,255,.028);
+  font-size:.8125rem;font-weight:500;letter-spacing:.05em;text-transform:uppercase;
+  color:var(--txt-2);text-align:left;width:100%;
+  transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease);
+}
+.side-cat:hover{background:rgba(255,255,255,.08);color:#fff}
+.side-cat .side-count{font-weight:500;color:var(--txt-2);font-variant-numeric:tabular-nums;font-size:.8125rem;letter-spacing:0;flex:0 0 auto}
+.side-cat--inline{justify-content:flex-start;gap:.45rem}
+.side-cat--inline .side-count{text-transform:none}
+.side-cat.is-active{background:#fff;border-color:#fff;color:#0a0a0a;font-weight:700}
+.side-cat.is-active .side-count{color:#1a1a1a;font-weight:600}
+.side-cat:focus-visible,.side-cat.is-focus{box-shadow:var(--focus-glow)}
+
+/* ---------------------------------------------------------- grade cards -- */
+/* A largura útil e a proporção vêm da grade original de TV. O tamanho é do
+   botão inteiro (incluindo legenda); a imagem nunca dimensiona a linha. */
+[data-hold]{user-select:none;-webkit-touch-callout:none}
+[data-hold] img{-webkit-user-drag:none}
+.grid{display:grid;gap:var(--gutter);grid-template-columns:repeat(auto-fill,var(--card-width));align-items:start;min-width:0}
+/* Nenhum card pode crescer além da coluna: era isso que empilhava a grade
+   quando o WebView da TV aplicava escala própria sobre a largura calculada. */
+.grid>*, .rail>*{min-width:0;max-width:100%}
+.shell-body--split .grid{grid-template-columns:repeat(var(--card-columns),minmax(0,1fr))}
+.catalog-main>.grid-posters:first-child{padding-top:.25rem}
+.ch-card,.poster-card,.tile-card,.hist-card{
+  position:relative;display:flex;flex-direction:column;
+  width:100%;min-width:0;min-height:0;aspect-ratio:var(--card-ratio);padding:0;
+  border-radius:.75rem;border:1px solid var(--line);background:var(--grad-card);
+  overflow:hidden;text-align:left;
+  transition:border-color var(--t) var(--ease),transform var(--t) var(--ease),box-shadow var(--t) var(--ease),background var(--t) var(--ease);
+}
+.ch-card:hover,.poster-card:hover,.tile-card:hover,.hist-card:hover{background:var(--grad-card-hover);border-color:var(--line-2)}
+.grid>button.is-focus,.grid>button:focus-visible,.rail>button.is-focus,.rail>button:focus-visible{
+  border-color:#fff;box-shadow:0 0 0 1px #fff,0 1.1rem 2.4rem rgba(0,0,0,.65);
+  transform:translateY(-.15rem);z-index:2;
+}
+
+/* canal */
+.ch-card{padding:.7rem .85rem .8rem}
+.ch-card .wl-btn{left:.45rem;right:auto}
+.ch-logo{flex:1 1 auto;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;min-height:0;min-width:0;padding:.9rem .2rem .4rem}
+.ch-logo img{max-width:90%;max-height:3.9rem;width:auto;height:auto;object-fit:contain;
+  filter:drop-shadow(0 .1rem .35rem rgba(0,0,0,.5))}
+.ch-logo:not(.no-art) span{display:none}
+.ch-logo span{font-family:var(--f-brand);font-size:1.6rem;letter-spacing:.08em;color:#fff}
+.ch-meta{margin-top:auto;display:flex;flex-direction:column;gap:.1rem;min-width:0}
+.ch-name{font-size:.8125rem;font-weight:600;color:#fff;letter-spacing:.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch-epg{font-size:.75rem;color:var(--txt-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch-epg:hover{color:var(--txt-2);text-decoration:underline}
+.ch-bar{position:relative;height:.18rem;border-radius:1rem;background:rgba(255,255,255,.16);margin-top:.5rem;overflow:hidden}
+.ch-bar i{position:absolute;top:0;bottom:0;left:0;background:#fff;border-radius:inherit}
+.ch-card .badge-live{position:absolute;top:.5rem;right:.5rem}
+
+/* filmes, séries e carrosséis */
+.poster,.tile,.hist{position:relative;flex:1 1 0;min-height:0;overflow:hidden;background:#101010}
+.poster img,.tile img,.hist img{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;object-fit:contain;object-position:center}
+@supports not (aspect-ratio:1/1){
+  .grid>button,.rail>button{height:calc(var(--card-width) * 218 / 187)}
+}
+.poster-movies.baked .poster:not(.no-art) + .poster-label{display:none}
+.is-logo img{object-fit:contain;padding:1.1rem}
+.poster::after{
+  content:'';position:absolute;top:0;right:0;bottom:0;left:0;border-radius:inherit;
+  box-shadow:inset 0 -3rem 2.5rem -1rem rgba(0,0,0,.65);pointer-events:none;
+}
+.missing-art{display:grid;place-items:center;height:100%;color:var(--txt-4)}
+.missing-art svg{width:2rem;height:2rem}
+img + .missing-art{display:none}
+.poster .badge{position:absolute;left:.5rem;top:.5rem;right:auto;z-index:1;max-width:70%;overflow:hidden}
+.poster-label{padding:.42rem .65rem .52rem;font-size:.8125rem;font-weight:600;color:#fff;letter-spacing:.005em}
+.rail{display:flex;gap:1.05rem;overflow-x:auto;overflow-y:hidden;padding:.35rem .1rem 1.1rem;scroll-snap-type:x proximity;scrollbar-width:none}
+.rail::-webkit-scrollbar{display:none}
+.rail>*{scroll-snap-align:start}
+.rail>button{flex:0 0 var(--card-width);width:var(--card-width)}
+.tile-label{padding:.45rem .3rem;font-size:.75rem;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--txt-2);text-align:center}
+.tile-card.is-focus .tile-label{color:#fff}
+.hist img{filter:grayscale(.15) contrast(1.02)}
+.hist-bar{position:absolute;left:.45rem;right:.45rem;bottom:.45rem;height:.22rem;border-radius:1rem;background:rgba(255,255,255,.28);overflow:hidden}
+.hist-bar i{position:absolute;top:0;bottom:0;left:0;background:#fff}
+.hist-label{padding:.4rem .65rem;font-size:.75rem;color:var(--txt-2);display:flex;flex-direction:column;gap:.1rem}
+.hist-label b{font-weight:600;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist-label span{color:var(--txt-3);font-variant-numeric:tabular-nums}
+
+/* botão de watch list sobre o card */
+.wl-btn{
+  position:absolute;top:.45rem;right:.45rem;z-index:3;
+  width:1.85rem;height:1.85rem;border-radius:50%;
+  display:grid;place-items:center;
+  background:rgba(8,8,8,.62);border:1px solid rgba(255,255,255,.28);
+  color:#fff;opacity:0;transform:scale(.85);
+  transition:opacity var(--t-fast) var(--ease),transform var(--t-fast) var(--ease),background var(--t-fast) var(--ease),color var(--t-fast) var(--ease);
+  backdrop-filter:blur(.4rem);
+}
+.wl-btn svg{width:.95rem;height:.95rem}
+button:hover .wl-btn,button:focus-within .wl-btn,.wl-btn.is-on,.wl-btn:focus-visible{opacity:1;transform:none}
+.wl-btn:hover,.wl-btn:focus-visible{background:#fff;color:#000}
+.wl-btn.is-on{background:#fff;color:#000;border-color:#fff}
+
+/* ------------------------------------------------------------- estados -- */
+.state{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.7rem;padding:4.5rem 1.5rem;text-align:center;color:var(--txt-2)}
+.state-ico{width:3.4rem;height:3.4rem;border-radius:50%;display:grid;place-items:center;border:1px solid rgba(255,255,255,.25);color:#fff;margin-bottom:.2rem}
+.state-ico svg{width:1.5rem;height:1.5rem}
+.state h3{font-size:1rem;font-weight:600;color:#fff;letter-spacing:.01em}
+.state p{font-size:.8125rem;max-width:26rem;line-height:1.6;color:var(--txt-3)}
+.state .btn{margin-top:.6rem}
+
+/* --------------------------------------------------------------- menus -- */
+.menu{
+  position:absolute;top:calc(var(--header-h) - .35rem);right:var(--shell-x);
+  width:19rem;max-width:90vw;max-height:32rem;overflow-wrap:anywhere;overflow:auto;z-index:70;
+  background:#141414;border:1px solid var(--line-2);border-radius:.9rem;
+  box-shadow:0 1.6rem 4rem rgba(0,0,0,.72);
+  padding:.55rem;animation:menuIn 160ms var(--ease-out) both;
+}
+@keyframes menuIn{from{opacity:0;transform:translateY(-.4rem)}to{opacity:1;transform:none}}
+.menu-head{display:flex;align-items:center;justify-content:space-between;padding:.45rem .6rem .6rem;font-size:.6875rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--txt-3)}
+.menu-item{display:flex;align-items:center;gap:.75rem;width:100%;padding:.6rem .6rem;border-radius:.5rem;font-size:.8125rem;color:var(--txt-2);text-align:left}
+.menu-item:hover,.menu-item.is-focus{background:rgba(255,255,255,.07);color:#fff}
+.menu-item svg{width:1rem;height:1rem;flex:0 0 auto}
+.menu-item.is-danger{color:#d8d8d8}
+.menu-sep{height:1px;background:var(--line);margin:.4rem .3rem}
+.menu-note{font-size:.75rem;color:var(--txt-3);padding:.3rem .6rem .55rem;line-height:1.5}
+.notif{display:flex;gap:.7rem;padding:.6rem;border-radius:.5rem}
+.notif:hover{background:rgba(255,255,255,.06)}
+.notif-dot{width:.4rem;height:.4rem;border-radius:50%;background:#fff;margin-top:.45rem;flex:0 0 auto}
+.notif-dot.read{background:rgba(255,255,255,.22)}
+.notif p{font-size:.8125rem;color:#fff;line-height:1.35}
+.notif span{font-size:.6875rem;color:var(--txt-3)}
+
+/* toasts */
+.toasts{position:absolute;left:50%;bottom:2rem;transform:translateX(-50%);z-index:300;display:flex;flex-direction:column;gap:.5rem;align-items:center;pointer-events:none;width:max-content;max-width:90vw}
+.toast{
+  display:flex;align-items:center;gap:.6rem;
+  background:#f4f4f4;color:#0a0a0a;border-radius:2rem;
+  padding:.6rem 1.15rem;font-size:.8125rem;font-weight:600;
+  box-shadow:0 1rem 2.5rem rgba(0,0,0,.6);
+  animation:toastIn 220ms var(--ease-out) both;
+}
+.toast.is-out{animation:toastOut 200ms var(--ease) both}
+.toast svg{width:.95rem;height:.95rem}
+@keyframes toastIn{from{opacity:0;transform:translateY(.8rem) scale(.96)}to{opacity:1;transform:none}}
+@keyframes toastOut{to{opacity:0;transform:translateY(.6rem) scale(.97)}}
+
+/* Em WebViews sem :focus-visible o controle continua com destaque. */
+.tv-ui .is-focus:not(input){box-shadow:var(--focus-glow)}
