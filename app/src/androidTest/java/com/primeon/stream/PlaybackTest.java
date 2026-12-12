@@ -34,6 +34,8 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.io.InputStream;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.util.Arrays;
 import java.util.UUID;
@@ -340,7 +342,16 @@ public final class PlaybackTest {
                         + ", arte=" + (art.getDrawable() != null) + ", tamanho=" + art.getWidth() + "x" + art.getHeight()
                         + ", visibilidade=" + art.getVisibility() + ", janela=" + activity.hasWindowFocus());
             });
-            fail("Arte não desenhada: " + state.get());
+            String focus = "";
+            try (BufferedReader lines = new BufferedReader(new InputStreamReader(
+                    new android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                            InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand("dumpsys window"))))) {
+                String line;
+                while ((line = lines.readLine()) != null) {
+                    if (line.contains("mCurrentFocus") || line.contains("mFocusedApp")) focus += line.trim() + "; ";
+                }
+            } catch (Exception ignored) { focus = "erro ao obter foco"; }
+            fail("Arte não desenhada: " + state.get() + "; " + focus);
         }
         SystemClock.sleep(160);
         Bitmap image = channelFrame(bounds);
