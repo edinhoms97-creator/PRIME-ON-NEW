@@ -371,6 +371,7 @@ public final class PlaybackTest {
         scenario.onActivity(activity -> splash.get().pageReady());
         assertTrue("Abertura não saiu", hidden.await(5, TimeUnit.SECONDS));
         assertTrue("Abertura curta demais", SystemClock.elapsedRealtime() - begin >= 1750);
+        scenario.onActivity(activity -> find(activity.getWindow().getDecorView(), WebView.class).requestFocus());
     }
 
     private void checkMovieOptions() throws InterruptedException {
