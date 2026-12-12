@@ -10,7 +10,8 @@ for (const path of ['assets', 'css', 'index.html']) {
   await cp(`web/${path}`, `${root}/${path}`, { recursive: true });
 }
 await cp('node_modules/xmlchars/LICENSE', `${root}/vendor/xmlchars.LICENSE.txt`);
-await cp('node_modules/hls.js/dist/hls.light.min.js', `${root}/vendor/hls.light.min.js`);
+// O pacote light não contém os controladores de áudio alternativo e legendas.
+await cp('node_modules/hls.js/dist/hls.min.js', `${root}/vendor/hls.min.js`);
 await cp('node_modules/hls.js/LICENSE', `${root}/vendor/hls.LICENSE.txt`);
 await cp('node_modules/mpegts.js/dist/mpegts.js', `${root}/vendor/mpegts.js`);
 await cp('node_modules/mpegts.js/dist/mpegts.js.LICENSE.txt', `${root}/vendor/mpegts.js.LICENSE.txt`);

@@ -6,11 +6,11 @@ import { store } from '../core/store.js';
 import { artwork } from './cards.js';
 import { visibleGuide } from './grid.js';
 
-const clock = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
+export const clock = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const calendar = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
 const rowHeight = 4.6; // rem, incluindo a distância entre linhas
 
-function range(entry, now) {
+export function range(entry, now) {
   if (!entry) return '';
   const end = entry.end && entry.end <= now + EPG_WINDOW ? clock.format(entry.end) : '';
   if (!entry.start) return end ? `Até ${end}` : '';
@@ -200,27 +200,28 @@ export class ChannelGuide {
   async load() {
     clearTimeout(this.epgTimer);
     const turn = ++this.generation;
-    const full = this.preview;
-    const ch = full ? this.highlighted : this.channel;
-    const partial = rows => {
-      if (this.generation !== turn || (this.rows.length > 1 && nowPlaying(this.rows))) return;
-      this.paint([...rows, ...this.rows], true);
+    const ch = this.preview ? this.highlighted : this.channel;
+    const apply = (entries, partial) => {
+      if (!this.el.isConnected) return;
+      // Expandir o vídeo enquanto outro canal está destacado não pode misturar
+      // as duas grades. Uma resposta em trânsito pode completar só a do ar.
+      if (this.channel === ch && this.highlighted !== ch) {
+        this.onAir = guideWindow([...entries, ...this.onAir]);
+        this.showProgram(nowPlaying(this.onAir), partial);
+        return;
+      }
+      if (this.generation !== turn || this.highlighted !== ch) return;
+      if (partial && this.rows.length > 1 && nowPlaying(this.rows)) return;
+      this.paint(partial || !entries.length ? [...entries, ...this.rows] : entries, partial);
     };
-    const entries = await this.provider.epg(ch.id, full, partial).catch(() => []);
-    // A ficha do canal no ar pode terminar de carregar depois que o foco já
-    // saiu dele. Atualizar só o quadro do vídeo, não o EPG do novo cursor.
-    if (this.channel === ch && this.highlighted !== ch && this.el.isConnected) {
-      this.onAir = guideWindow([...entries, ...this.onAir]);
-      this.showProgram(nowPlaying(this.onAir));
-      return;
-    }
-    if (this.generation !== turn) return;
-    // Um resumo vazio em tela cheia não deve apagar a tabela já obtida.
-    this.paint(full && entries.length ? entries : [...entries, ...this.rows]);
+    // A tela cheia também exibe os próximos programas. As duas superfícies
+    // usam a mesma consulta/coalescência e o mesmo cache do guia.
+    const entries = await this.provider.epg(ch.id, true, rows => apply(rows, true)).catch(() => []);
+    apply(entries, false);
   }
 
   showProgram(active, loading = false) {
-    this.program(active);
+    this.program(this.channel, this.onAir, loading);
     this.now.textContent = active?.title || (loading ? 'Consultando programação…' : 'Sem programação agora');
     this.time.textContent = range(active, Date.now());
   }

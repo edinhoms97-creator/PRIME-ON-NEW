@@ -60,28 +60,43 @@ public final class PlaybackTest {
              InputStream source = InstrumentationRegistry.getInstrumentation().getContext()
                      .getAssets().open("fixture.mp4");
              InputStream channel = InstrumentationRegistry.getInstrumentation().getContext()
-                     .getAssets().open("fixture.ts")) {
+                     .getAssets().open("fixture.ts");
+             InputStream larger = InstrumentationRegistry.getInstrumentation().getContext()
+                     .getAssets().open("high.ts")) {
             Buffer movie = new Buffer();
             movie.readFrom(source);
             Buffer live = new Buffer();
             live.readFrom(channel);
+            Buffer high = new Buffer();
+            high.readFrom(larger);
             panel.setDispatcher(new Dispatcher() {
                 @Override public MockResponse dispatch(RecordedRequest request) {
                     HttpUrl url = request.getRequestUrl();
                     String path = url.encodedPath();
                     String stream = "/live/teste/" + password + "/8";
+                    String series = "/series/teste/" + password + "/";
+                    if (path.equals(series + "51.m3u8")) {
+                        return new MockResponse().setHeader("Content-Type", "application/vnd.apple.mpegurl")
+                                .setBody("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=150000,RESOLUTION=160x120\nlow.m3u8\n"
+                                        + "#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=320x240\nhigh.m3u8\n");
+                    }
+                    if (path.equals(series + "low.m3u8") || path.equals(series + "high.m3u8")) {
+                        return new MockResponse().setHeader("Content-Type", "application/vnd.apple.mpegurl")
+                                .setBody("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:26\n#EXTINF:25,\n"
+                                        + (path.endsWith("low.m3u8") ? "low.ts" : "high.ts") + "\n#EXT-X-ENDLIST\n");
+                    }
                     if (path.equals(stream + ".m3u8")) {
                         return new MockResponse().setHeader("Content-Type", "application/vnd.apple.mpegurl")
                                 .setBody("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:26\n"
                                         + "#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:25,\n8.ts\n#EXT-X-ENDLIST\n");
                     }
-                    boolean isLive = path.equals(stream + ".ts");
-                    if (isLive || path.equals("/movie/teste/" + password + "/7.mp4")) {
-                        Buffer file = isLive ? live : movie;
+                    boolean isTs = path.equals(stream + ".ts") || path.equals(series + "low.ts") || path.equals(series + "high.ts");
+                    if (isTs || path.equals("/movie/teste/" + password + "/7.mp4") || path.equals(series + "50.mp4")) {
+                        Buffer file = path.equals(series + "high.ts") ? high : isTs ? live : movie;
                         String range = request.getHeader("Range");
                         long start = range == null ? 0 : Long.parseLong(range.substring(6, range.indexOf('-')));
                         if (start >= file.size()) return new MockResponse().setResponseCode(416);
-                        MockResponse response = new MockResponse().setHeader("Content-Type", isLive ? "video/mp2t" : "video/mp4")
+                        MockResponse response = new MockResponse().setHeader("Content-Type", isTs ? "video/mp2t" : "video/mp4")
                                 .setHeader("Accept-Ranges", "bytes");
                         if (range != null) response.setResponseCode(206).setHeader("Content-Range",
                                 "bytes " + start + "-" + (file.size() - 1) + "/" + file.size());
@@ -107,6 +122,11 @@ public final class PlaybackTest {
                                 + ",\"stop_timestamp\":" + (now + 300) + "},{\"title\":\"Esporte local\",\"start_timestamp\":"
                                 + (now + 300) + ",\"stop_timestamp\":" + (now + 4500) + "}]}";
                     }
+                    if ("get_series".equals(action)) data = "[{\"series_id\":2,\"name\":\"Série local\","
+                            + "\"cover\":\"" + art + "poster-eclipse.jpg\"}]";
+                    if ("get_series_info".equals(action)) data = "{\"episodes\":{"
+                            + "\"1\":[{\"id\":50,\"episode_num\":1,\"title\":\"Primeiro\"}],"
+                            + "\"2\":[{\"id\":51,\"episode_num\":1,\"title\":\"Segundo\",\"container_extension\":\"m3u8\"}]}}";
                     if ("get_vod_streams".equals(action)) data = "[{\"stream_id\":7,\"name\":\"" + TITLE
                             + "\",\"container_extension\":\"mp4\",\"stream_icon\":\"" + art + "poster-o-confronto.jpg\"}]";
                     if ("get_vod_info".equals(action)) {
@@ -123,6 +143,7 @@ public final class PlaybackTest {
                 phase("login");
                 String ready = "!document.getElementById('splash') && !document.querySelector('.brand-logo')";
                 await("abertura e login sem logo", ready + " && document.querySelector('.login-users') && window.PrimeNative?.apiVersion() === 2");
+                checkTvSplash();
                 app.onActivity(activity -> assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING,
                         activity.getWindow().getAttributes().softInputMode & WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST));
                 js("document.querySelectorAll('.field input').forEach((el,i) => el.value = ["
@@ -185,9 +206,12 @@ public final class PlaybackTest {
                 js("document.querySelector('.pbtn.is-main').click()");
                 await("pausa", "document.querySelector('.pbtn.is-main')?.getAttribute('aria-label') === 'Reproduzir'");
                 checkVideoClick("Reproduzir");
+                checkMovieOptions();
                 app.onActivity(MainActivity::onBackPressed);
                 await("Voltar", "!document.querySelector('.player') && !window.primeMediaEvent");
                 app.onActivity(activity -> assertNull(find(activity.getWindow().getDecorView(), TextureView.class)));
+                app.onActivity(activity -> assertEquals(-1f, activity.getWindow().getAttributes().screenBrightness, .01));
+                checkSeries();
                 int requests = panel.getRequestCount();
                 phase("reabrir");
                 app.recreate();
@@ -224,12 +248,17 @@ public final class PlaybackTest {
                 await("player em tela cheia", "!!document.querySelector('.player-hud')");
                 assertSame(preview, checkChannel(false, true));
                 // O aspecto original volta ao quadro 4:3 do filme, sem recriar o vídeo.
-                String aspect = "document.querySelector('.pbtn[title^=Alternar]').click()";
-                js(aspect);
+                press(KeyEvent.KEYCODE_DPAD_DOWN);
+                press(KeyEvent.KEYCODE_DPAD_DOWN);
+                await("EPG em tela cheia sem trocar canal", "document.activeElement.matches('.epg-program')"
+                        + " && document.activeElement.textContent.includes('Esporte local')"
+                        + " && document.querySelector('.player-title').textContent === 'TV local'");
+                String aspect = "document.querySelector('.aspect-button').click();";
+                js(aspect + "document.querySelector('.pmenu [data-value=contain]').click()");
                 assertSame(preview, checkChannel(false, false));
                 app.onActivity(activity -> assertArrayEquals(movieFrame, new int[]{
                         preview.getLeft(), preview.getTop(), preview.getWidth(), preview.getHeight() }));
-                js(aspect);
+                js(aspect + "document.querySelector('.pmenu [data-value=fill]').click()");
                 assertSame(preview, checkChannel(false, true));
                 checkVideoClick("Pausar");
                 app.onActivity(MainActivity::onBackPressed);
@@ -257,6 +286,115 @@ public final class PlaybackTest {
                 await("lista vazia", "!!document.querySelector('.users-empty') && window.PrimeNative.readUsers() === ''");
             }
         }
+    }
+
+    // Mesmo no emulador de telefone, exercitar a composição nativa da TV
+    // sobre o WebView, com a própria arte de produção, antes de entrar na conta.
+    private void checkTvSplash() throws InterruptedException {
+        phase("splash de TV");
+        AtomicReference<TvSplash> splash = new AtomicReference<>();
+        CountDownLatch painted = new CountDownLatch(1), hidden = new CountDownLatch(1);
+        int[] bounds = new int[4];
+        long begin = SystemClock.elapsedRealtime();
+        scenario.onActivity(activity -> {
+            WebView web = find(activity.getWindow().getDecorView(), WebView.class);
+            ViewGroup root = (ViewGroup) web.getParent();
+            TvSplash art = new TvSplash(activity);
+            splash.set(art);
+            root.addView(art, new ViewGroup.LayoutParams(-1, -1));
+            art.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) {}
+                @Override public void onViewDetachedFromWindow(View v) { hidden.countDown(); }
+            });
+            art.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                @Override public boolean onPreDraw() {
+                    if (art.getDrawable() != null && art.hasWindowFocus() && art.getWidth() > 0 && art.getHeight() > 0) {
+                        art.getViewTreeObserver().removeOnPreDrawListener(this);
+                        int[] pos = new int[2];
+                        if (Build.VERSION.SDK_INT >= 26) art.getLocationInWindow(pos);
+                        else art.getLocationOnScreen(pos);
+                        int w = Math.min(art.getWidth(), art.getHeight() * 16 / 9), h = w * 9 / 16;
+                        bounds[0] = pos[0] + (art.getWidth() - w) / 2;
+                        bounds[1] = pos[1] + (art.getHeight() - h) / 2;
+                        bounds[2] = w;
+                        bounds[3] = h;
+                        art.postOnAnimation(painted::countDown);
+                    }
+                    return true;
+                }
+            });
+        });
+        assertTrue("Arte não desenhada", painted.await(5, TimeUnit.SECONDS));
+        SystemClock.sleep(160);
+        Bitmap image = channelFrame(bounds);
+        // A faixa central e a inferior também precisam ter a arte, não o login.
+        for (int zone = 0; zone < 3; zone++) {
+            int bright = 0;
+            int step = Math.max(1, image.getHeight() / 100);
+            for (int y = zone * image.getHeight() / 3; y < (zone + 1) * image.getHeight() / 3; y += step) {
+                for (int x = 0; x < image.getWidth(); x += step) {
+                    int pixel = image.getPixel(x, y);
+                    if (Color.red(pixel) > 160 && Color.red(pixel) > Color.green(pixel) + 50) bright++;
+                }
+            }
+            assertTrue("Faltou a arte no terço " + zone, bright > 25);
+        }
+        image.recycle();
+        scenario.onActivity(activity -> splash.get().pageReady());
+        assertTrue("Abertura não saiu", hidden.await(5, TimeUnit.SECONDS));
+        assertTrue("Abertura curta demais", SystemClock.elapsedRealtime() - begin >= 1750);
+    }
+
+    private void checkMovieOptions() throws InterruptedException {
+        phase("velocidade e faixas");
+        await("resolução real do vídeo e botão de faixas", "document.querySelector('.player-resolution')?.textContent === '120p'"
+                + " && !document.querySelector('.tracks-button').hidden && document.querySelector('.quality-button').hidden");
+        js("(() => {const send=window.primeMediaEvent;window.primeMediaEvent=(...args)=>{"
+                + "if(args[1]==='features')window.lastTracks=args[6];send(...args)};})()");
+        js("document.querySelector('.speed-button').click();document.querySelector('.pmenu [data-value=\\\"1.5\\\"]').click()");
+        await("escolher velocidade sem tirar da pausa", "window.lastTracks?.rate === 1.5 && "
+                + "document.querySelector('.is-main').getAttribute('aria-label') === 'Reproduzir'");
+        assertEquals("2", js("window.lastTracks.audio.length"));
+        js("document.querySelector('.tracks-button').click();"
+                + "document.querySelector('.pmenu-option[data-value^=audio][aria-pressed=false]').click()");
+        await("segunda faixa de áudio", "window.lastTracks.audio[1].selected");
+        js("document.querySelector('.tracks-button').click();"
+                + "document.querySelectorAll('.pmenu-option[data-value^=subtitles]')[1].click()");
+        await("selecionar legenda do MP4", "window.lastTracks.subtitles[0]?.selected");
+        js("document.querySelector('.pbtn[title^=Avançar]').click();document.querySelector('.pbtn.is-main').click()");
+        await("vídeo e legenda após busca", "Number(document.querySelector('.seek-input')?.value) > 11"
+                + " && document.querySelector('.player-caption')?.textContent.includes('Segunda legenda')");
+        js("document.querySelector('.tracks-button').click();document.querySelector('.pmenu-option[data-value^=subtitles]').click()");
+        await("desligar legenda", "!document.querySelector('.player-caption').textContent && !window.lastTracks.subtitles[0].selected");
+        js("document.querySelector('.pbtn[title^=Voltar][class~=round]').click()");
+        await("retroceder 10 segundos", "Number(document.querySelector('.seek-input')?.value) < 9");
+        if ("true".equals(js("PrimeNative.isPhone()"))) {
+            js("const light = document.querySelector('.brightness input');light.value=.42;light.dispatchEvent(new Event('input'))");
+            scenario.onActivity(activity -> assertEquals(.42, activity.getWindow().getAttributes().screenBrightness, .01));
+        } else assertEquals("0", js("document.querySelectorAll('.player-level').length"));
+    }
+
+    private void checkSeries() throws InterruptedException {
+        phase("série e qualidade HLS");
+        js("document.querySelector('.tile-card[data-key^=series]').click()");
+        await("ficha de série", "!!document.querySelector('.ep')");
+        js("document.querySelector('.ep').click()");
+        await("primeiro episódio", "document.querySelector('.player-sub')?.textContent.includes('S01E01')"
+                + " && Number(document.querySelector('.seek-input')?.value) > .2");
+        js("document.querySelector('.next-episode').click();(() => {const send=window.primeMediaEvent;window.lastTracks=null;"
+                + "window.primeMediaEvent=(...args)=>{if(args[1]==='features')window.lastTracks=args[6];send(...args)};})()");
+        await("próxima temporada com duas variantes", "document.querySelector('.player-sub')?.textContent.includes('S02E01')"
+                + " && window.lastTracks?.levels.length === 2 && window.lastTracks.height > 0 && document.querySelector('.next-episode').hidden");
+        String level = "120".equals(js("window.lastTracks.height")) ? "1" : "0";
+        js("document.querySelector('.player-meta .circle:last-child').click();"
+                + "Array.from(document.querySelectorAll('.pmenu-option')).find(b=>b.textContent==='Qualidade').click();"
+                + "document.querySelector('.pmenu-option[data-value=\\\"" + level + "\\\"]').click()");
+        await("mudar a resolução do decoder", "window.lastTracks.quality === " + level
+                + " && window.lastTracks.height === " + (level.equals("1") ? 240 : 120));
+        scenario.onActivity(MainActivity::onBackPressed);
+        await("fechar episódio", "!document.querySelector('.player') && !!document.querySelector('.detail-close')");
+        js("document.querySelector('.detail-close').click()");
+        await("Home após série", "!!document.querySelector('.tile-card')");
     }
 
     private void press(int code) {

@@ -45,6 +45,8 @@ ul{margin:0;padding:0;list-style:none}
   object-fit:cover;object-position:center;background:#000;user-select:none;
 }
 #splash.is-ready{animation:splashOut 180ms ease-out 900ms forwards}
+#splash.is-tv{object-fit:contain}
+#splash.is-tv.is-ready{animation-delay:1800ms}
 @keyframes splashOut{to{opacity:0;visibility:hidden}}
 @media (max-aspect-ratio:3/4),(min-aspect-ratio:4/1){#splash{object-fit:contain}}
 @media (prefers-reduced-motion:reduce){#splash.is-ready{animation-duration:1ms}}

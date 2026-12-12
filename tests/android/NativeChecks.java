@@ -2,7 +2,9 @@ package com.primeon.stream;
 
 import android.content.res.Configuration;
 
+import java.net.URI;
 import java.util.Arrays;
+import java.util.List;
 
 /** Testes JVM sem emulador, rede nem dependências externas. */
 public final class NativeChecks {
@@ -17,26 +19,31 @@ public final class NativeChecks {
         for (int[] signal : new int[][] {{640, 480}, {1920, 1080}, {1024, 1024}, {1080, 1920}, {2560, 1080}, {0, 0}}) {
             for (int[] screen : new int[][] {{800, 600}, {1280, 720}, {1920, 1080}, {2304, 1080}, {2400, 1080}, {385, 859}}) {
                 int w = screen[0], h = screen[1];
-                int[] movie = VideoFrame.bounds(w, h, signal[0], signal[1], false, false, 0, 0, 1, 1);
-                checkBounds(VideoFrame.bounds(w, h, signal[0], signal[1], true, false, 0, 0, 1, 1), movie);
-                checkBounds(VideoFrame.bounds(w, h, signal[0], signal[1], true, true, 0, 0, 1, 1), 0, 0, w, h);
+                int[] movie = VideoFrame.bounds(w, h, signal[0], signal[1], false, "contain", 0, 0, 1, 1);
+                checkBounds(VideoFrame.bounds(w, h, signal[0], signal[1], true, "contain", 0, 0, 1, 1), movie);
+                checkBounds(VideoFrame.bounds(w, h, signal[0], signal[1], true, "fill", 0, 0, 1, 1), 0, 0, w, h);
             }
         }
-        checkBounds(VideoFrame.bounds(2400, 1080, 1920, 1080, true, false, 0, 0, 1, 1),
+        checkBounds(VideoFrame.bounds(2400, 1080, 1920, 1080, true, "contain", 0, 0, 1, 1),
                 240, 0, 1920, 1080);
         // Prévia no canto direito, inclusive antes dos metadados do canal.
-        checkBounds(VideoFrame.bounds(1920, 1080, 0, 0, true, false, .4, .1, .75, .45),
+        checkBounds(VideoFrame.bounds(1920, 1080, 0, 0, true, "contain", .4, .1, .75, .45),
                 768, 108, 672, 378);
-        checkBounds(VideoFrame.bounds(1920, 1080, 0, 0, true, true, .4, .1, .75, .45),
+        checkBounds(VideoFrame.bounds(1920, 1080, 0, 0, true, "fill", .4, .1, .75, .45),
                 768, 108, 672, 378);
-        checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, true, false, .4, .1, .75, .45),
+        checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, true, "contain", .4, .1, .75, .45),
                 852, 108, 504, 378);
-        checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, true, true, .4, .1, .75, .45),
+        checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, true, "fill", .4, .1, .75, .45),
                 852, 108, 504, 378);
-        checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, false, false, 0, 0, 1, 1),
+        checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, false, "contain", 0, 0, 1, 1),
                 240, 0, 1440, 1080);
-        checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, false, true, 0, 0, 1, 1),
+        checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, false, "cover", 0, 0, 1, 1),
                 0, -180, 1920, 1440);
+        checkBounds(VideoFrame.bounds(2400, 1080, 1280, 720, true, "4:3", 0, 0, 1, 1), 480, 0, 1440, 1080);
+        checkBounds(VideoFrame.bounds(800, 600, 640, 480, false, "16:9", 0, 0, 1, 1), 0, 75, 800, 450);
+        checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, true, "cover", 0, 0, 1, 1), 240, 0, 1440, 1080);
+        checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, false, "fill", 0, 0, 1, 1), 0, 0, 1920, 1080);
+        checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, true, "16:9", .4, .1, .75, .45), 852, 108, 504, 378);
         if (AppClient.http("https://panel.test:8443/api/player_api.php") == null) throw new AssertionError();
         for (String invalid : new String[]{"file:///test", "http://user@panel.test", "intent://test",
                 "https://appassets.androidplatform.net/index.html", "http://?nohost", "http://bad host"}) {
@@ -60,7 +67,32 @@ public final class NativeChecks {
                 || MainActivity.supportsQuickAccess(phone, false, false)) {
             throw new AssertionError("QR Code: toque apenas em dispositivos móveis");
         }
-        System.out.println("OK: TV sem recorte até as bordas, prévia e VOD proporcionais, aspecto manual, destino Android e QR Code");
+        if (!MainActivity.isPhone(phone, false, true, 390) || MainActivity.isPhone(phone, false, true, 600)
+                || MainActivity.isPhone(tv, false, true, 360) || MainActivity.isPhone(phone, true, true, 360)
+                || MainActivity.isPhone(phone, false, false, 360)
+                || !MainActivity.isTelevision(tv, true, false, Configuration.NAVIGATION_NONAV, "Android")
+                || !MainActivity.isTelevision(phone, true, false, Configuration.NAVIGATION_NONAV, "AFTMM")
+                || !MainActivity.isTelevision(phone, true, false, Configuration.NAVIGATION_DPAD, "Box")
+                || !MainActivity.isTelevision(phone, false, false, Configuration.NAVIGATION_NONAV, "Box")
+                || !MainActivity.isTelevision(phone, true, true, Configuration.NAVIGATION_NONAV, "TV")
+                || MainActivity.isTelevision(phone, true, false, Configuration.NAVIGATION_NONAV, "Celular")) {
+            throw new AssertionError("Splash de TV e ajustes exclusivos do celular");
+        }
+        URI source = URI.create("https://panel.test/playlist/master.m3u8");
+        List<HlsVariants.Level> levels = HlsVariants.parse(source, "#EXTM3U\r\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=200000,RESOLUTION=640x360\r\nlow.m3u8\r\n"
+                + "#EXT-X-STREAM-INF:RESOLUTION=1280x720,BANDWIDTH=3450000\n/high.m3u8\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=10000\n/high.m3u8\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=12000,AUDIO=\"external\"\nvideo-only.m3u8\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=1\nfile:///not-media.m3u8\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=2\nhttp://panel.test/insecure.m3u8\n");
+        if (levels.size() != 2 || levels.get(0).height != 360 || levels.get(1).bitrate != 3450000
+                || !levels.get(0).url.equals("https://panel.test/playlist/low.m3u8")
+                || !levels.get(1).url.equals("https://panel.test/high.m3u8")
+                || !HlsVariants.parse(source, "#EXTM3U\n#EXTINF:5,\nsegment.ts").isEmpty()) {
+            throw new AssertionError("Variantes HLS reproduzíveis");
+        }
+        System.out.println("OK: TV sem recorte até as bordas, prévia e VOD proporcionais, aspectos manuais, aparelhos, HLS, destino Android e QR Code");
     }
 
     private static void checkBounds(int[] actual, int... expected) {
