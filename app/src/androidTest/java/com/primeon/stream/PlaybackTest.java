@@ -48,50 +48,6 @@ public final class PlaybackTest {
     private final String password = UUID.randomUUID().toString();
     private ActivityScenario<MainActivity> scenario;
 
-    @Test public void quickAccessKeepsLoginInWebView() throws Exception {
-        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
-            scenario = app;
-            await("QR Code local", "!document.getElementById('splash') && document.querySelector('.login-qr img')?.naturalWidth === 1024");
-            if ("false".equals(js("window.PrimeNative.canOpenQuickAccess()"))) {
-                assertEquals("true", js("document.querySelector('.login-qr').matches('div[role=img]:not([tabindex])')"));
-                return;
-            }
-            assertEquals("true", js("document.querySelector('a.login-qr')?.href === 'https://wa.link/dlcvup'"));
-            JSONArray center = new JSONArray(js("(() => { const r = document.querySelector('.login-qr-code').getBoundingClientRect();"
-                    + "const x = (r.left+r.right)/2, y = (r.top+r.bottom)/2;"
-                    + "return [x/innerWidth, y/innerHeight, !!document.elementFromPoint(x,y)?.closest('a.login-qr')] })()"));
-            assertTrue("QR Code fora da área de toque", center.getBoolean(2));
-            // Interceptar a Intent antes de abrir qualquer aplicativo ou acessar a rede.
-            Instrumentation runner = InstrumentationRegistry.getInstrumentation();
-            IntentFilter link = new IntentFilter(Intent.ACTION_VIEW);
-            link.addDataScheme("https");
-            link.addDataAuthority("wa.link", null);
-            link.addDataPath("/dlcvup", PatternMatcher.PATTERN_LITERAL);
-            Instrumentation.ActivityMonitor monitor = runner.addMonitor(link, null, true);
-            try {
-                // Coordenadas locais do WebView: não injetar eventos em janelas do sistema.
-                long now = SystemClock.uptimeMillis();
-                for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
-                    app.onActivity(activity -> {
-                        WebView web = find(activity.getWindow().getDecorView(), WebView.class);
-                        float x = (float) (center.optDouble(0) * web.getWidth());
-                        float y = (float) (center.optDouble(1) * web.getHeight());
-                        MotionEvent event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, x, y, 0);
-                        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-                        try { assertTrue("WebView recusou o toque", web.dispatchTouchEvent(event)); }
-                        finally { event.recycle(); }
-                    });
-                    if (action == MotionEvent.ACTION_DOWN) SystemClock.sleep(60);
-                }
-                while (monitor.getHits() == 0 && SystemClock.uptimeMillis() - now < 5000) SystemClock.sleep(100);
-                assertEquals("Toque no QR Code deve abrir o link externo", 1, monitor.getHits());
-                assertEquals("true", js("location.hash === '#/login' && !!document.querySelector('.login-btn')"));
-            } finally {
-                runner.removeMonitor(monitor);
-            }
-        }
-    }
-
     @Test public void loginPlaybackBackAndCachedRelaunch() throws Exception {
         try (MockWebServer panel = new MockWebServer();
              InputStream source = InstrumentationRegistry.getInstrumentation().getContext()
@@ -165,8 +121,11 @@ public final class PlaybackTest {
                         + " && document.querySelector('.hero-media img')?.src.endsWith('/hist-1.jpg')";
                 await("playlist, ficha e Hero horizontal via Xtream", loaded);
                 assertEquals(8, panel.getRequestCount()); // autenticação, seis listas, uma ficha
-                // Entregar o OK do controle ao WebView real, sem simular o gesto em JS.
+                // A Home posiciona o foco no primeiro frame, que pode vir depois da ficha local.
+                await("foco inicial da Home", "document.activeElement === document.querySelector('.hero-actions .btn-primary')");
                 js("document.querySelector('.tile-card').focus({preventScroll:true})");
+                await("foco no card", "document.activeElement === document.querySelector('.tile-card')");
+                // Entregar o OK do controle ao WebView real, sem simular o gesto em JS.
                 app.onActivity(activity -> activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)));
                 String added = "document.querySelector('.tile-card .wl-btn')?.getAttribute('aria-pressed') === 'true'";
                 try {
@@ -223,6 +182,7 @@ public final class PlaybackTest {
                 logout();
                 app.recreate();
                 await("usuários após reabrir", ready + " && !!document.querySelector('.login-users')");
+                checkQuickAccess(); // O mesmo login deve continuar disponível para reconectar.
                 js("document.querySelector('.login-users').click()");
                 await("usuário salvo", "document.querySelector('.users-select')?.textContent.startsWith('teste')");
                 js("document.querySelector('.users-select').click()");
@@ -233,6 +193,47 @@ public final class PlaybackTest {
                 js("document.querySelector('.users-remove').click();document.querySelector('.users-remove').click()");
                 await("lista vazia", "!!document.querySelector('.users-empty') && window.PrimeNative.readUsers() === ''");
             }
+        }
+    }
+
+    private void checkQuickAccess() throws Exception {
+        await("QR Code local", "!document.getElementById('splash') && document.querySelector('.login-qr img')?.naturalWidth === 1024");
+        if ("false".equals(js("window.PrimeNative.canOpenQuickAccess()"))) {
+            assertEquals("true", js("document.querySelector('.login-qr').matches('div[role=img]:not([tabindex])')"));
+            return;
+        }
+        assertEquals("true", js("document.querySelector('a.login-qr')?.href === 'https://wa.link/dlcvup'"));
+        JSONArray center = new JSONArray(js("(() => { const r = document.querySelector('.login-qr-code').getBoundingClientRect();"
+                + "const x = (r.left+r.right)/2, y = (r.top+r.bottom)/2;"
+                + "return [x/innerWidth, y/innerHeight, !!document.elementFromPoint(x,y)?.closest('a.login-qr')] })()"));
+        assertTrue("QR Code fora da área de toque", center.getBoolean(2));
+        // Interceptar a Intent antes de abrir qualquer aplicativo ou acessar a rede.
+        Instrumentation runner = InstrumentationRegistry.getInstrumentation();
+        IntentFilter link = new IntentFilter(Intent.ACTION_VIEW);
+        link.addDataScheme("https");
+        link.addDataAuthority("wa.link", null);
+        link.addDataPath("/dlcvup", PatternMatcher.PATTERN_LITERAL);
+        Instrumentation.ActivityMonitor monitor = runner.addMonitor(link, null, true);
+        try {
+            // Coordenadas locais do WebView: não injetar eventos em janelas do sistema.
+            long now = SystemClock.uptimeMillis();
+            for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                scenario.onActivity(activity -> {
+                    WebView web = find(activity.getWindow().getDecorView(), WebView.class);
+                    float x = (float) (center.optDouble(0) * web.getWidth());
+                    float y = (float) (center.optDouble(1) * web.getHeight());
+                    MotionEvent event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, x, y, 0);
+                    event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                    try { assertTrue("WebView recusou o toque", web.dispatchTouchEvent(event)); }
+                    finally { event.recycle(); }
+                });
+                if (action == MotionEvent.ACTION_DOWN) SystemClock.sleep(60);
+            }
+            while (monitor.getHits() == 0 && SystemClock.uptimeMillis() - now < 5000) SystemClock.sleep(100);
+            assertEquals("Toque no QR Code deve abrir o link externo", 1, monitor.getHits());
+            assertEquals("true", js("location.hash === '#/login' && !!document.querySelector('.login-btn')"));
+        } finally {
+            runner.removeMonitor(monitor);
         }
     }
 
