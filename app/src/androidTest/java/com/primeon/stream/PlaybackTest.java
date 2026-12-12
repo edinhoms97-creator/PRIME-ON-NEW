@@ -397,10 +397,7 @@ public final class PlaybackTest {
         await("desligar legenda", "!document.querySelector('.player-caption').textContent && !window.lastTracks.subtitles[0].selected");
         js("document.querySelector('.pbtn[title^=Voltar][class~=round]').click()");
         await("retroceder 10 segundos", "Number(document.querySelector('.seek-input')?.value) < 9");
-        if ("true".equals(js("PrimeNative.isPhone()"))) {
-            js("const light = document.querySelector('.brightness input');light.value=.42;light.dispatchEvent(new Event('input'))");
-            scenario.onActivity(activity -> assertEquals(.42, activity.getWindow().getAttributes().screenBrightness, .01));
-        } else assertEquals("0", js("document.querySelectorAll('.player-level').length"));
+        assertEquals("0", js("document.querySelectorAll('.player-level').length"));
     }
 
     private void checkSeries() throws InterruptedException {

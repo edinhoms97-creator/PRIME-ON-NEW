@@ -509,15 +509,13 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
   await page.getByText('Tentar novamente').click();
   const retry = (await log()).at(-1).id;
   expect((await log()).at(-1).volume).toBe(1);
-  await expect(page.locator('.brightness input')).toHaveValue('0.62');
-  await page.locator('.brightness input').fill('0.35');
-  await page.locator('.vol input').fill('0.4');
+  await expect(page.locator('.player-level')).toHaveCount(0);
   await page.evaluate(() => window.primeBack());
   await expect(page.locator('.player.is-preview .guide-epg')).toBeVisible();
-  expect(await page.evaluate(() => window.volumes.at(-1))).toEqual([retry, 0.4]);
+  expect(await page.evaluate(() => window.volumes)).toEqual([]);
   expect(await page.evaluate(() => [window.aspects.at(-1), window.edgeToEdge])).toEqual([[retry, 'contain'], false]);
   expect((await log()).at(-1).id).toBe(retry);
-  expect(await page.evaluate(() => window.light)).toEqual([.35, -1]);
+  expect(await page.evaluate(() => window.light)).toEqual([]);
   const before = await log();
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('.guide-channels')).toHaveAttribute('aria-activedescendant', 'guide-8');
@@ -529,18 +527,17 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
   await page.keyboard.press('Enter');
   await expect(page.locator('.guide-name')).toHaveText('Canal 9');
   expect((await log()).slice(before.length)).toEqual([{ stop: retry },
-    expect.objectContaining({ path: '/live/teste/simulado/20.m3u8', live: true, volume: 0.4, cover: false })]);
+    expect.objectContaining({ path: '/live/teste/simulado/20.m3u8', live: true, volume: 1, cover: false })]);
   const changed = (await log()).at(-1).id;
   expect(changed).not.toBe(retry);
   await page.keyboard.press('Enter');
   expect(await page.evaluate(() => window.aspects.at(-1))).toEqual([changed, 'fill']);
-  expect(await page.evaluate(() => window.light.at(-1))).toBe(.35);
-  await page.locator('.vol button').click();
+  expect(await page.evaluate(() => window.light)).toEqual([]);
   await page.evaluate(() => window.primeBack());
   await page.keyboard.press('ArrowDown');
   expect((await log()).at(-1).id).toBe(changed);
   await page.keyboard.press('Enter');
-  await expect.poll(async () => (await log()).at(-1)).toMatchObject({ live: true, volume: 0 });
+  await expect.poll(async () => (await log()).at(-1)).toMatchObject({ live: true, volume: 1 });
   const muted = (await log()).at(-1).id;
   await page.keyboard.press('ArrowDown');
   await page.evaluate(() => window.primeSuspend());
@@ -557,11 +554,11 @@ function movie(path) {
   return readFileSync(path);
 }
 
-test.describe('Controles exclusivos de smartphone', () => {
+test.describe('Reprodução em smartphone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 },
     userAgent: 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36' });
 
-  test('vídeo real da Home: proporção, play, pause, volume, aspecto e liberação de áudio', async ({ page }) => {
+  test('vídeo real da Home: proporção, play, pause, aspecto e liberação de áudio', async ({ page }) => {
     const video = movie(test.info().outputPath('teste.webm'));
     await page.route('https://panel.test/movie/**', route => {
       const range = route.request().headers().range;
@@ -579,12 +576,18 @@ test.describe('Controles exclusivos de smartphone', () => {
     await expect(media).toHaveCSS('object-fit', 'contain');
     await expect.poll(() => media.evaluate(v => v.videoWidth)).toBe(160);
     await expect.poll(() => media.evaluate(v => v.currentTime)).toBeGreaterThan(0);
-    await media.click({ position: { x: 180, y: 100 } }); // o HUD já está visível; não pausar o filme
+    await media.click({ position: { x: 180, y: 100 } });
+    await expect(player).toHaveClass(/is-idle/);
     expect(await media.evaluate(v => v.paused)).toBe(false);
+    await media.click({ position: { x: 180, y: 100 } });
+    await expect(player).not.toHaveClass(/is-idle/);
     await player.locator('.is-main').click();
     expect(await media.evaluate(v => v.paused)).toBe(true);
-    await media.click({ position: { x: 180, y: 100 } }); // nem retomar sem apertar o botão de reprodução
+    await media.click({ position: { x: 180, y: 100 } });
+    await expect(player).toHaveClass(/is-idle/);
     expect(await media.evaluate(v => v.paused)).toBe(true);
+    await media.click({ position: { x: 180, y: 100 } });
+    await expect(player).not.toHaveClass(/is-idle/);
     await player.locator('[title="Avançar 10s"]').click();
     await expect.poll(() => media.evaluate(v => v.currentTime)).toBeGreaterThanOrEqual(10);
     await player.locator('.seek-input').fill('4');
@@ -594,12 +597,9 @@ test.describe('Controles exclusivos de smartphone', () => {
     await player.locator('.speed-button').click();
     await player.locator('.pmenu [data-value="1.5"]').click();
     expect(await media.evaluate(v => [v.playbackRate, v.paused])).toEqual([1.5, true]);
-    await player.locator('.brightness input').fill('0.2');
-    expect(await player.locator('.player-frame').evaluate(e => +getComputedStyle(e, '::after').opacity)).toBeCloseTo(.68);
+    await expect(player.locator('.player-level')).toHaveCount(0);
     await page.keyboard.press('m');
-    expect(await media.evaluate(v => v.muted)).toBe(true);
-    await player.locator('.vol input').fill('0.4');
-    expect(await media.evaluate(v => [v.volume, v.muted])).toEqual([.4, false]);
+    expect(await media.evaluate(v => [v.volume, v.muted])).toEqual([1, false]);
     await page.keyboard.press('a');
     await expect(media).toHaveCSS('object-fit', 'cover');
     await page.keyboard.press('a');
@@ -1968,32 +1968,14 @@ test.describe('Tipo de aparelho durante a reprodução', () => {
     expect(await page.evaluate(() => window.adjustments)).toEqual([]);
   });
 
-  test('sem ponte: só o navegador de telefone aceita toque e arraste vertical nas barras', async ({ page }) => {
+  test('sem ponte: não há barras nem atalhos de volume ou brilho em qualquer aparelho', async ({ page }) => {
     await page.goto(`${origin}/index.html?demo=1`);
-    for (const userAgent of ['Android; AFTMM Mobile', 'Android TV Mobile', 'Android; TV Box Mobile', 'Android; Tablet', 'Windows NT']) {
+    for (const userAgent of ['Android; AFTMM Mobile', 'Android TV Mobile', 'Android; TV Box Mobile', 'Android; Tablet', 'Windows NT', 'Android Mobile']) {
       await page.evaluate(value => Object.defineProperty(navigator, 'userAgent', { value, configurable: true }), userAgent);
       await page.locator('.hero-actions .btn-primary').tap();
       await expect(page.locator('.player')).toBeVisible();
-      await expect(page.locator('.player-level')).toHaveCount(0);
+      await expect(page.locator('.player-level, .player [aria-label="Volume"], .player [aria-label="Brilho"]')).toHaveCount(0);
       await page.keyboard.press('Escape');
-    }
-    await page.evaluate(() => Object.defineProperty(navigator, 'userAgent', { value: 'Android Mobile', configurable: true }));
-    await page.locator('.hero-actions .btn-primary').tap();
-    for (const name of ['.brightness', '.vol']) {
-      const slider = page.locator(name + ' input');
-      const rect = await slider.boundingBox();
-      const x = rect.x + rect.width / 2;
-      await page.touchscreen.tap(x, rect.y + .5 * rect.height);
-      await expect.poll(() => slider.evaluate(e => +e.value)).toBeCloseTo(.5, 1);
-      await page.mouse.move(x, rect.y + .5 * rect.height);
-      await page.mouse.down();
-      await page.mouse.move(x, rect.y + rect.height - 2, { steps: 5 });
-      await page.mouse.up();
-      await expect(slider).toHaveValue('0');
-      await slider.focus();
-      await page.keyboard.press('ArrowUp');
-      await expect(slider).toHaveValue('0.05');
-      await expect(page.locator(name + ' .level-pct')).toHaveText('5%');
     }
   });
 });
@@ -2076,3 +2058,50 @@ for (const [width, height] of [[640, 360], [1280, 720], [1920, 1080]]) {
     await expect(page.locator('.poster-card').last()).toBeFocused();
   });
 }
+
+test('toques fora dos controles alternam HUD sem pausar e não interferem nos menus', async ({ page }) => {
+  await page.goto(`${origin}/index.html?demo=1`);
+  for (const mode of ['filme', 'série', 'canal']) {
+    if (mode === 'filme') await page.locator('.hero-actions .btn-primary').click();
+    if (mode === 'série') {
+      await page.locator('.tile-card[data-key^="series:"]').first().click();
+      await page.locator('.ep').first().click();
+    }
+    if (mode === 'canal') {
+      await go(page, 'tv');
+      await page.locator('.ch-card').first().click();
+      await page.locator('.guide-screen').click();
+    }
+    const player = page.locator('.player');
+    await expect(player).not.toHaveClass(/is-preview/);
+    await expect(player.locator('.player-level')).toHaveCount(0);
+    const label = await player.locator('.is-main').getAttribute('aria-label');
+    const blank = { position: { x: 16, y: 150 }, force: true };
+    await player.locator('.player-frame').click(blank);
+    await expect(player).toHaveClass(/is-idle/);
+    expect(await player.locator('.is-main').getAttribute('aria-label')).toBe(label);
+    await player.locator('.player-frame').click(blank);
+    await expect(player).not.toHaveClass(/is-idle/);
+    await player.locator('.aspect-button').click();
+    await expect(player.locator('.pmenu')).toBeVisible();
+    await player.locator('.pmenu .mini').click();
+    await expect(player).not.toHaveClass(/is-idle/);
+    await page.keyboard.press('Escape');
+    if (mode === 'série') await page.locator('.detail-close').click();
+    if (mode === 'canal') await page.keyboard.press('Escape');
+  }
+});
+
+test('Android 5 sem PlaybackParams não oferece velocidade', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.PrimeNative = { apiVersion: () => 2, mediaSupportsSpeed: () => false,
+      mediaSpeed() { throw Error('velocidade indisponível'); }, mediaStop() {},
+      mediaStart(id) { window.primeMediaEvent(id, 'playing', 0, 100, 0, ''); } };
+  });
+  const catalog = data();
+  catalog.get_vod_info.info.backdrop_path = `${origin}/assets/img/hist-1.jpg`;
+  await login(page, catalog, true);
+  await page.locator('.hero-actions .btn-primary').click();
+  await expect(page.locator('.speed-button')).toBeHidden();
+  await page.keyboard.press('Escape');
+});

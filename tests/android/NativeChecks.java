@@ -9,6 +9,9 @@ import java.util.List;
 /** Testes JVM sem emulador, rede nem dependências externas. */
 public final class NativeChecks {
     public static void main(String[] args) {
+        if (!MainActivity.compatibleWebView("Mozilla/5.0 Chrome/76.0.3809.0 Mobile")
+                || MainActivity.compatibleWebView("Mozilla/5.0 Chrome/44.0.0.0")
+                || MainActivity.compatibleWebView("Unknown")) throw new AssertionError("Versão do WebView");
         checkSize(1920, 1080, 640, 480, false, 1440, 1080);
         checkSize(1920, 1080, 640, 480, true, 1920, 1440);
         checkSize(1280, 720, 1920, 1080, false, 1280, 720);

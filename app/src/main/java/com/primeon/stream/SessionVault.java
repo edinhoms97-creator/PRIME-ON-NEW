@@ -2,6 +2,7 @@ package com.primeon.stream;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -20,9 +21,11 @@ final class SessionVault {
     private static final String USERS = "primeon.users.v1";
     private static final String STORE = "AndroidKeyStore";
     private final SharedPreferences prefs;
+    private final LegacyVault legacy;
 
     SessionVault(Context context) {
         prefs = context.getSharedPreferences("primeon", Context.MODE_PRIVATE);
+        legacy = new LegacyVault(context, prefs);
     }
 
     private SecretKey key() throws Exception {
@@ -49,6 +52,13 @@ final class SessionVault {
         String value = prefs.getString(slot, "");
         if (value.isEmpty()) return "";
         try {
+            if (value.startsWith("legacy1:")) {
+                String decoded = legacy.decrypt(slot, value);
+                // Ao atualizar o Android, migrar sem apagar o registro anterior se falhar.
+                if (Build.VERSION.SDK_INT >= 23) write(slot, decoded);
+                return decoded;
+            }
+            if (Build.VERSION.SDK_INT < 23) return null;
             String[] parts = value.split(":", 2);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key(),
@@ -65,6 +75,8 @@ final class SessionVault {
     private boolean write(String slot, String value) {
         if (value == null || value.isEmpty()) return prefs.edit().remove(slot).commit();
         try {
+            if (Build.VERSION.SDK_INT < 23)
+                return prefs.edit().putString(slot, legacy.encrypt(slot, value)).commit();
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key());
             if (USERS.equals(slot)) cipher.updateAAD(USERS.getBytes(StandardCharsets.UTF_8));

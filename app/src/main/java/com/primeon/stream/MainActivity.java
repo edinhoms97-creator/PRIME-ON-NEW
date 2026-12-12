@@ -2,12 +2,12 @@ package com.primeon.stream;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
-import android.provider.Settings;
 import android.view.Display;
 import android.view.KeyEvent;
 import android.view.View;
@@ -21,6 +21,8 @@ import android.webkit.WebView;
 import android.widget.FrameLayout;
 
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Interface local do PRIME ON e superfícies de reprodução para TV e celular. */
 public final class MainActivity extends Activity {
@@ -35,7 +37,6 @@ public final class MainActivity extends Activity {
     private boolean quickAccess;
     private boolean phone;
     private TvSplash tvSplash;
-    private float initialBrightness = Float.NaN;
 
     static boolean isTelevision(int uiMode, boolean touch, boolean tvFeature, int navigation, String model) {
         return tvFeature || !touch || navigation == Configuration.NAVIGATION_DPAD
@@ -51,6 +52,13 @@ public final class MainActivity extends Activity {
     // TVs e boxes continuam apenas com a imagem, mesmo com mouse ou touch conectado.
     static boolean supportsQuickAccess(int uiMode, boolean touchscreen, boolean tvFeature) {
         return touchscreen && !tvFeature && (uiMode & Configuration.UI_MODE_TYPE_MASK) != Configuration.UI_MODE_TYPE_TELEVISION;
+    }
+
+    static boolean compatibleWebView(String userAgent) {
+        Matcher match = Pattern.compile("(?:Chrome|Chromium)/(\\d+)").matcher(userAgent == null ? "" : userAgent);
+        if (!match.find()) return false;
+        try { return Integer.parseInt(match.group(1)) >= 76; }
+        catch (NumberFormatException invalid) { return false; }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -116,6 +124,12 @@ public final class MainActivity extends Activity {
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 28) originalCutout = getWindow().getAttributes().layoutInDisplayCutoutMode;
         applySystemBars(true);
+        if (!compatibleWebView(settings.getUserAgentString())) {
+            new AlertDialog.Builder(this).setTitle("Atualize o Android System WebView")
+                    .setMessage("Este aparelho precisa do Android System WebView versão 76 ou superior. Atualize-o pela loja do aparelho e abra o PRIME ON novamente. Em alguns aparelhos antigos pode não haver atualização disponível.")
+                    .setPositiveButton("Fechar", (dialog, which) -> finish()).setCancelable(false).show();
+            return;
+        }
         web.loadUrl(AppClient.START);
         web.requestFocus();
     }
@@ -196,25 +210,8 @@ public final class MainActivity extends Activity {
         if (!rendererLost) web.onResume();
     }
 
-    // Ajuste só desta janela. Não grava nas preferências do sistema e não
-    // precisa de WRITE_SETTINGS. Um valor negativo restaura inclusive o modo automático.
-    private void playerBrightness(double level) {
-        if (!phone || !Double.isFinite(level)) return;
-        WindowManager.LayoutParams params = getWindow().getAttributes();
-        if (level < 0) {
-            if (Float.isNaN(initialBrightness)) return;
-            params.screenBrightness = initialBrightness;
-            initialBrightness = Float.NaN;
-        } else {
-            if (Float.isNaN(initialBrightness)) initialBrightness = params.screenBrightness;
-            params.screenBrightness = (float) Math.max(.02, Math.min(1, level));
-        }
-        getWindow().setAttributes(params);
-    }
-
     @Override protected void onPause() {
         foreground = false;
-        playerBrightness(-1);
         liveFill = false;
         updateCutout();
         // Mesmo se o JS estiver ocupado/encerrado, o áudio para de imediato.
@@ -244,7 +241,13 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void splashReady() {
             post(() -> {
                 if (tvSplash == null) return;
-                // Esperar o primeiro quadro do WebView já sem a sua própria abertura.
+                // Android 5 não oferece postVisualStateCallback; o desenho HTML
+                // já está pronto quando esta ponte é chamada.
+                if (Build.VERSION.SDK_INT < 23) {
+                    tvSplash.pageReady();
+                    tvSplash = null;
+                    return;
+                }
                 web.postVisualStateCallback(0, new WebView.VisualStateCallback() {
                     @Override public void onComplete(long id) {
                         if (tvSplash != null) tvSplash.pageReady();
@@ -254,16 +257,6 @@ public final class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public boolean isPhone() { return phone; }
-        @JavascriptInterface public double getBrightness() {
-            if (!phone) return 1;
-            try {
-                int value = Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 255);
-                return Math.max(.02, Math.min(1, value / 255.0));
-            } catch (SecurityException unavailable) { return 1; }
-        }
-        @JavascriptInterface public void setBrightness(double value) {
-            if (phone) post(() -> playerBrightness(value));
-        }
         @JavascriptInterface public boolean canOpenQuickAccess() { return quickAccess; }
         @JavascriptInterface public String readSession() { return vault.read(); }
         @JavascriptInterface public boolean writeSession(String value) { return vault.write(value); }
@@ -290,6 +283,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void mediaSeek(int id, double seconds) { post(() -> player.seek(id, seconds)); }
         @JavascriptInterface public void mediaVolume(int id, double level) { if (phone) post(() -> player.volume(id, level)); }
         @JavascriptInterface public void mediaAspect(int id, String mode) { post(() -> player.aspect(id, mode)); }
+        @JavascriptInterface public boolean mediaSupportsSpeed() { return Build.VERSION.SDK_INT >= 23; }
         @JavascriptInterface public void mediaSpeed(int id, double rate) { post(() -> player.speed(id, rate)); }
         @JavascriptInterface public void mediaSelect(int id, String kind, int index) {
             post(() -> player.select(id, kind, index));

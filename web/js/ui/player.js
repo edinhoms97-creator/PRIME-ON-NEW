@@ -2,8 +2,7 @@ import { h, icon, clamp, clear } from '../core/dom.js';
 import { store } from '../core/store.js';
 import { createMedia } from './media.js';
 import { ChannelGuide } from './guide.js';
-import { playerPhone } from './device.js';
-import { available, control, focus, glyph, PhoneSlider, PlayerMenu, Timeline } from './player-controls.js';
+import { available, control, focus, glyph, PlayerMenu, Timeline } from './player-controls.js';
 import { LivePanel } from './player-epg.js';
 import { aspectOptions, information, pickAspect, pickEpisode, pickQuality, pickSpeed, pickTracks, settings, speedLabel } from './player-options.js';
 
@@ -29,9 +28,7 @@ class Player {
     this.previousFocus = document.activeElement;
     this.native = !!globalThis.PrimeNative?.mediaStart;
     this.full = this.native;
-    this.phone = playerPhone();
-    this.volume = this.rate = 1;
-    this.muted = false;
+    this.rate = 1;
     this.sequence = 0;
     this.mode = 'contain';
     this.liveMode = 'fill';
@@ -41,7 +38,6 @@ class Player {
 
   render({ demo }) {
     this.root = h('div', { class: 'player', role: 'dialog', 'aria-modal': 'true', tabindex: '-1' });
-    this.root.classList.toggle('is-phone', this.phone);
     this.frame = h('div', { class: 'player-frame' });
     this.caption = h('div', { class: 'player-caption' });
     this.notice = h('div', { class: 'player-notice', role: 'status' });
@@ -80,12 +76,7 @@ class Player {
         this.episodes && control('Episódios', 'episodes', () => this.openEpisodes(), 'pill episodes-button', 'Episódios'),
         this.aspect, this.live ? this.panel.toggle : this.speed,
         !this.live && !this.episodes && [this.tracks, this.quality], this.episodes && this.next));
-    if (this.phone) {
-      const initial = globalThis.PrimeNative?.getBrightness?.() ?? 1;
-      this.light = new PhoneSlider('brightness', 'Brilho', initial, v => this.setBrightness(v));
-      this.vol = new PhoneSlider('vol', 'Volume', 1, v => this.setVolume(v), () => this.toggleMute());
-    }
-    this.hud = h('div', { class: 'player-hud' }, this.top, this.center, this.light?.el, this.vol?.el, this.panel?.el, this.bottom);
+    this.hud = h('div', { class: 'player-hud' }, this.top, this.center, this.panel?.el, this.bottom);
     this.errorText = h('p', { class: 'err-text' });
     this.retry = h('button', { class: 'btn btn-primary btn-sm', onClick: () => this.start() }, 'Tentar novamente');
     this.nextChannel = h('button', { class: 'btn btn-ghost btn-sm', onClick: () => this.zap(1) }, 'Próximo canal');
@@ -118,8 +109,11 @@ class Player {
     document.documentElement.classList.add('player-open');
     document.documentElement.classList.toggle('native-player', this.native && !demo);
     document.getElementById('overlays').appendChild(this.root);
-    this.root.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') this.wake(); });
-    this.root.addEventListener('click', () => this.wake());
+    this.root.addEventListener('click', e => {
+      if (this.preview || this.menu.type || e.target.closest('button, input, .pmenu-layer, .player-epg, .player-error, .seek-times')) return this.wake();
+      if (this.root.classList.contains('is-idle')) this.wake();
+      else this.hideControls();
+    });
     this.onKey = e => this.key(e);
     document.addEventListener('keydown', this.onKey, true);
   }
@@ -152,7 +146,6 @@ class Player {
     this.root.setAttribute('aria-label', `Reprodutor — ${this.opts.title}`);
     this.root.append(...this.layers);
     this.setAspect(this.liveMode);
-    if (this.brightness != null) this.setBrightness(this.brightness);
     this.media?.sync?.();
     this.panel.tick(true);
     if (this.guide.highlighted !== this.guide.channel) this.guide.load();
@@ -169,7 +162,6 @@ class Player {
     if (!this.live || this.preview) return this.close();
     this.preview = true;
     this.setAspect('contain');
-    this.resetBrightness();
     this.exitFullscreen();
     clearTimeout(this.idleTimer);
     this.root.classList.remove('is-idle');
@@ -200,7 +192,7 @@ class Player {
     if (!url && !this.opts.demo) return this.fail('stream');
     try {
       this.media = createMedia(this.frame, {
-        ...this.opts, url, startAt: this.current, volume: this.volume, muted: this.muted, aspect: this.mode, rate: this.rate,
+        ...this.opts, url, startAt: this.current, volume: 1, muted: false, aspect: this.mode, rate: this.rate,
       }, event => {
         if (sequence === this.sequence && !this.closed) this.onMedia(event);
       });
@@ -346,32 +338,6 @@ class Player {
     this.paintCaption();
   }
 
-  setVolume(level, muted = level === 0) {
-    if (!this.phone) return;
-    this.volume = clamp(level, 0, 1);
-    this.muted = muted || !this.volume;
-    this.vol.paint(this.muted ? 0 : this.volume);
-    this.media?.volume?.(this.volume, this.muted);
-    this.wake();
-  }
-
-  toggleMute() { this.setVolume(this.volume || 1, !this.muted); }
-
-  setBrightness(level) {
-    if (!this.phone) return;
-    this.brightness = clamp(level, 0, 1);
-    this.light.paint(this.brightness);
-    if (globalThis.PrimeNative?.setBrightness) globalThis.PrimeNative.setBrightness(this.brightness);
-    else this.frame.style.setProperty('--player-dim', (1 - this.brightness) * .85);
-    this.wake();
-  }
-
-  resetBrightness() {
-    if (this.brightness == null) return;
-    globalThis.PrimeNative?.setBrightness?.(-1);
-    this.frame.style.removeProperty('--player-dim');
-  }
-
   setAspect(mode) {
     this.mode = mode;
     this.media?.aspect?.(mode);
@@ -445,6 +411,13 @@ class Player {
     this.noticeTimer = setTimeout(() => { this.notice.textContent = ''; }, 2000);
   }
 
+  hideControls() {
+    if (this.closed || this.preview || this.menu.type || this.timeline?.dragging) return;
+    clearTimeout(this.idleTimer);
+    this.root.focus({ preventScroll: true });
+    this.root.classList.add('is-idle');
+  }
+
   wake() {
     if (this.closed || this.preview) return;
     if (this.root.classList.contains('is-idle')) this.panel?.tick();
@@ -453,8 +426,7 @@ class Player {
     if (!this.playing || this.menu.type) return;
     this.idleTimer = setTimeout(() => {
       if (!this.playing || this.menu.type || this.timeline?.dragging) return;
-      this.root.focus({ preventScroll: true });
-      this.root.classList.add('is-idle');
+      this.hideControls();
     }, 3200);
   }
 
@@ -469,12 +441,6 @@ class Player {
     };
     if (this.failed) return row(this.errBox, true);
     if (this.panel?.move(k, this.play)) return;
-    if (active.closest('.player-level')) {
-      if (horizontal) return focus(this.play);
-      const slider = active === this.light.input ? this.light : this.vol;
-      focus(slider.input);
-      return slider.step(-step);
-    }
     const schedule = this.live && !this.panel.el.hidden && this.panel.first();
     if (this.top.contains(active)) return horizontal ? row(this.top, true) : focus(this.play);
     if (active === this.timeline?.input) {
@@ -489,9 +455,6 @@ class Player {
     if (horizontal) {
       if (!this.live && active === this.root) return this.skip(step);
       if (this.live && step === 1 && schedule) return focus(schedule);
-      if (this.phone && (this.live || active === (step < 0 ? this.back10 : this.forward10))) {
-        return focus((step < 0 ? this.light : this.vol).input);
-      }
       if (this.live) return focus(available(this.bottom)[0]);
       return row(this.center, true);
     }
@@ -534,7 +497,6 @@ class Player {
       this.setAspect(this.mode === 'contain' ? (this.live ? 'fill' : 'cover') : 'contain');
       this.showNotice(aspectOptions(this.live).find(([mode]) => mode === this.mode)[1]);
     }
-    if (k.toLowerCase() === 'm' && this.phone) this.toggleMute();
     if (k.toLowerCase() === 'f') this.fullscreen();
   }
 
@@ -556,7 +518,6 @@ class Player {
     clearInterval(this.clockTimer);
     this.guide?.destroy();
     this.panel?.destroy();
-    this.resetBrightness();
     if (this.live && this.mode === 'fill') globalThis.PrimeNative?.setLiveFill?.(false);
     document.removeEventListener('keydown', this.onKey, true);
     this.exitFullscreen();

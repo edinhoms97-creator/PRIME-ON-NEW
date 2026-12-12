@@ -240,7 +240,7 @@ final class NativePlayer {
     }
 
     void speed(int id, double value) {
-        if (id != token || live || !(value >= .5 && value <= 2)) return;
+        if (Build.VERSION.SDK_INT < 23 || id != token || live || !(value >= .5 && value <= 2)) return;
         rate = (float) value;
         rateChanged = true;
         // setPlaybackParams com velocidade positiva retomaria um vídeo pausado.
@@ -250,6 +250,7 @@ final class NativePlayer {
 
     private void applyRate() {
         rateChanged = false;
+        if (Build.VERSION.SDK_INT < 23) { rate = 1; return; }
         try {
             media.setPlaybackParams(media.getPlaybackParams().setSpeed(rate));
             rate = media.getPlaybackParams().getSpeed();

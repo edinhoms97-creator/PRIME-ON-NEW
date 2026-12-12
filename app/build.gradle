@@ -7,10 +7,10 @@ android {
     compileSdk 35
     defaultConfig {
         applicationId 'com.primeon.stream'
-        minSdk 24
+        minSdk 21
         targetSdk 35
-        versionCode 14
-        versionName '1.2.1'
+        versionCode 15
+        versionName '1.2.2'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     buildTypes {
@@ -41,6 +41,6 @@ tasks.named('preBuild').configure { dependsOn buildWeb }
 // Apenas no APK de instrumentação. A aplicação não leva servidor nem mídia de teste.
 dependencies {
     androidTestImplementation 'androidx.test:runner:1.6.2'
-    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.2'
     androidTestImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
 }

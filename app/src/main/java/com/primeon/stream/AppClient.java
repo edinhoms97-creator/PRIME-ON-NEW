@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.AssetManager;
 import android.net.Uri;
+import android.os.Build;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -41,12 +42,20 @@ final class AppClient extends WebViewClient {
         return "https".equals(uri.getScheme()) && DOMAIN.equals(uri.getEncodedAuthority());
     }
 
+    // Android 5 e 6 usam a assinatura antiga, que não informa se houve
+    // gesto ou redirecionamento. Bloquear navegação externa nessa versão.
+    @SuppressWarnings("deprecation")
+    @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+        Uri uri = Uri.parse(url);
+        return !local(uri) || !"/index.html".equals(uri.getPath());
+    }
+
     @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
         Uri uri = request.getUrl();
         // Somente um gesto no link exato do QR pode abrir um app externo.
         // A página remota nunca recebe o WebView com a ponte de sessão.
         if (quickAccess && QUICK_ACCESS.equals(uri.toString()) && request.isForMainFrame()
-                && request.hasGesture() && !request.isRedirect()) {
+                && Build.VERSION.SDK_INT >= 24 && request.hasGesture() && !request.isRedirect()) {
             try {
                 view.getContext().startActivity(new Intent(Intent.ACTION_VIEW, uri));
             } catch (ActivityNotFoundException | SecurityException unavailable) {

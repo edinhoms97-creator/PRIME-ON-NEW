@@ -15,7 +15,7 @@ class AndroidMedia {
     this.area = frame.parentElement;
     this.opts = opts;
     this.bridge = globalThis.PrimeNative;
-    this.canSpeed = !!this.bridge.mediaSpeed;
+    this.canSpeed = !!this.bridge.mediaSpeed && (this.bridge.mediaSupportsSpeed?.() ?? true);
     window.primeMediaEvent = (id, type, position, duration, buffered, code, data) => {
       if (id === this.id) notify({ type, position, duration, buffered, code, data });
     };

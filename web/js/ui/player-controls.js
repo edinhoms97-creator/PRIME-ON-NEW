@@ -6,7 +6,6 @@ const paths = {
   pause: '<path d="M8 5v14M16 5v14"/>',
   rewind: '<path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/>',
   forward: '<path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   ratio: '<path d="M4 10V4h6M20 14v6h-6M4 4l6 6M20 20l-6-6"/>',
   speed: '<circle cx="12" cy="12" r="9"/><path d="M12 12l4-4"/>',
   cc: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10 10a2.6 2.6 0 1 0 0 4M17 10a2.6 2.6 0 1 0 0 4"/>',
@@ -97,43 +96,6 @@ export class Timeline {
     this.input.max = duration;
     this.input.disabled = !duration;
     if (!this.dragging) this.paint(current);
-  }
-}
-
-export class PhoneSlider {
-  constructor(name, label, value, change, mute) {
-    this.change = change;
-    this.fill = h('i');
-    this.percent = h('span', { class: 'level-pct' });
-    this.mute = mute && control('Silenciar', 'volume', mute, 'level-icon');
-    this.input = h('input', {
-      type: 'range', min: '0', max: '1', value, step: '0.01', 'aria-label': label, 'aria-orientation': 'vertical',
-      onInput: event => change(+event.target.value),
-    });
-    this.el = h('div', { class: 'player-level ' + name },
-      this.mute || h('span', { class: 'level-icon', html: glyph('sun') }),
-      h('span', { class: 'level-label' }, label),
-      h('div', { class: 'level-track' }, this.fill, this.percent, this.input));
-    this.el.addEventListener('wheel', e => {
-      e.preventDefault();
-      this.step(e.deltaY < 0 ? 1 : -1);
-    }, { passive: false });
-    this.paint(value);
-  }
-
-  step(direction) { this.change(clamp(Math.round((+this.input.value + .05 * direction) * 100) / 100, 0, 1)); }
-
-  paint(value) {
-    const text = `${Math.round(value * 100)}%`;
-    this.input.value = value;
-    this.input.setAttribute('aria-valuetext', text);
-    this.fill.style.height = this.percent.style.bottom = text;
-    this.percent.textContent = text;
-    if (this.mute) {
-      this.mute.innerHTML = glyph(value > 0 ? 'volume' : 'mute');
-      this.mute.title = value > 0 ? 'Silenciar' : 'Ativar som';
-      this.mute.setAttribute('aria-label', this.mute.title);
-    }
   }
 }
 

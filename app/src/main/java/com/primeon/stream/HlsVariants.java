@@ -78,7 +78,9 @@ final class HlsVariants {
                 if (target == null || (height == 0 && bitrate == 0) || target.equals(source)) continue;
                 if ("https".equals(source.getScheme()) && !"https".equals(target.getScheme())) continue;
                 String url = target.toString();
-                if (levels.stream().noneMatch(level -> level.url.equals(url))) levels.add(new Level(url, height, bitrate));
+                boolean duplicate = false;
+                for (Level level : levels) if (level.url.equals(url)) { duplicate = true; break; }
+                if (!duplicate) levels.add(new Level(url, height, bitrate));
                 if (levels.size() == 64) break;
             } catch (IllegalArgumentException ignored) { /* variante inválida */ }
         }
