@@ -13,13 +13,13 @@ Player Xtream Codes para Android e Android TV, com a mesma interface disponível
 ### Assinatura
 
 - A release 1.1.8 (código 11) usa `com.primeon.stream` e o mesmo certificado das releases 1.1.2, 1.1.3, 1.1.4, 1.1.5, 1.1.6 e 1.1.7. A instalação por cima do 1.0.0 original ou da versão 1.3.0 assinada com outra chave **não é compatível**. Desinstalar uma versão incompatível apaga seus dados locais, inclusive sessão, favoritos e histórico. Tenha os dados de acesso em mãos.
-- SHA-256 do **arquivo**: `6fecda2d40bbd12200f8624b1e28d0ab495534946015b77338986981b1bb8af3`.
+- SHA-256 do **arquivo**: `c7fc11e92bbd92a00a402c9bc3f79b3f1793413aedbfd8c033b51f806f02d88a`.
 - Para conferir, execute `apksigner verify --verbose --print-certs PRIME-ON-1.1.8-release.apk`. A impressão digital SHA-256 do **certificado** da release é `e6c76d513fcb7ec12164422ca1f53b8f2c47beac739597ec31670cab82804f0e`. Não é o hash do arquivo. Atualizações dessa instalação devem manter a mesma chave de distribuição.
 - Os testes usam `com.primeon.stream.debug`, outra instalação com dados próprios. O [workflow Android](.github/workflows/android.yml) valida a compilação da variante release **sem a chave privada** e publica apenas o artefato de teste `PRIME-ON-Android-debug`.
 
 ## O que mudou
 
-A 1.1.8 usa **a mesma interface no celular, TV Box, Stick, TV e projetor Android**. A largura disponível determina quantas colunas cabem na tela. O cabeçalho, as grades, os cards de canais e as logos seguem as medidas do celular na 1.1.6. A navegação por setas destaca o card com uma borda branca, sem deslocá-lo. O botão de favorito não intercepta a navegação entre canais.
+A 1.1.8 usa **a mesma interface no celular, TV Box, Stick, TV e projetor Android**. A largura disponível determina quantas colunas cabem na tela. O cabeçalho, as grades, os cards de canais e as logos seguem as medidas do celular na 1.1.6. A navegação por setas destaca o card com uma borda branca, sem deslocá-lo. As setas percorrem as linhas sem saltar para o menu ou para o botão de favorito. Ao mudar de linha, a rolagem acompanha o card selecionado.
 
 Em WebViews antigos, as imagens dos cards podiam ter largura zero mesmo depois de carregadas. Os cards agora reservam essa área explicitamente. Se a imagem não abrir, o app tenta as alternativas do mesmo item fornecidas pelo painel. Inter e Playfair Display usam arquivos locais de peso fixo para preservar o espaçamento das letras nesses WebViews.
 

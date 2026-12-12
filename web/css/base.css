@@ -58,7 +58,8 @@ ul{margin:0;padding:0;list-style:none}
 
 /* atmosfera de fundo (imagem desfocada, como nas referências) */
 .atmosphere{
-  position:absolute;top:0;right:0;bottom:0;left:0;z-index:0;pointer-events:none;
+  /* O excedente do desfoque não pode fazer a tela e o cabeçalho rolarem. */
+  position:absolute;top:0;right:0;bottom:0;left:0;z-index:0;pointer-events:none;overflow:hidden;
   background:
     radial-gradient(120% 80% at 78% -10%,rgba(255,255,255,.075),transparent 60%),
     radial-gradient(80% 60% at 0% 100%,rgba(255,255,255,.035),transparent 65%),
@@ -186,3 +187,6 @@ ul{margin:0;padding:0;list-style:none}
 
 .brand.is-focus,.header-tools .is-focus,.login-link.is-focus,.section-link.is-focus,.login-btn.is-focus{box-shadow:var(--focus-glow)}
 .shell-body{scroll-padding-top:var(--header-h)}
+/* Ao rolar por setas, reservar a borda de foco e as margens do carrossel. */
+.shell--home .shell-body{scroll-padding-top:calc(var(--header-h) + .35rem);scroll-padding-bottom:1.1rem}
+.shell-body--split .catalog-main{scroll-padding:.2rem 0}

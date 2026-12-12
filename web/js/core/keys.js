@@ -51,25 +51,11 @@ function best(from, list, dir) {
   return winner;
 }
 
-function focusEl(node, { scroll = true } = {}) {
-  if (!node) return;
-  if (document.activeElement && document.activeElement !== document.body) {
-    document.activeElement.classList.remove('is-focus');
-  }
-  node.classList.add('is-focus');
+function focusEl(node) {
   node.focus({ preventScroll: true });
-  if (scroll) {
-    const scroller = node.closest('.rail');
-    if (scroller) {
-      scroller.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      const r = node.getBoundingClientRect();
-      const s = scroller.getBoundingClientRect();
-      if (r.left < s.left + 8) scroller.scrollBy({ left: r.left - s.left - 24, behavior: 'smooth' });
-      else if (r.right > s.right - 8) scroller.scrollBy({ left: r.right - s.right + 24, behavior: 'smooth' });
-    } else {
-      node.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
-    }
-  }
+  // Uma única rolagem para os dois eixos. Em WebViews antigos, chamar
+  // scrollBy no carrossel cancelava a descida até a linha focada.
+  node.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
 }
 
 // Um único gesto por vez, inclusive nas grades montadas sob demanda. O clique
@@ -149,7 +135,11 @@ export function initKeyboard({ onEscape, onEnter } = {}) {
       const list = candidates(scope);
       if (!list.length) return;
       const from = active && active.matches?.(SEL) ? active : null;
-      const target = from ? best(from, list, dir) : null;
+      // Ao subir, preferir a linha anterior, mesmo que esteja fora da tela.
+      // O cabeçalho fixo só deve receber foco quando não há linha acima.
+      const group = dir === 'up' && from?.closest('.grid, .shell--home .shell-body');
+      const local = group && best(from, list.filter(node => group.contains(node)), dir);
+      const target = local || (from && best(from, list, dir));
       e.preventDefault();
       if (target) focusEl(target);
       else if (!from) focusEl(list[0]);

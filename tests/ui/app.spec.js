@@ -995,6 +995,7 @@ async function checkPhoneLayout(page, width) {
   expect(second.x - first.x - first.width).toBeCloseTo(ref.gridGap, 0);
   expect((await below.boundingBox()).y - second.y - second.height).toBeCloseTo(ref.gridGap, 0);
   const logo = grid.first().locator('.ch-logo img');
+  await expect.poll(() => logo.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
   await logo.evaluate(img => img.decode());
   await expect(logo).toHaveCSS('object-fit', 'contain');
   const box = await logo.boundingBox();
@@ -1018,6 +1019,16 @@ async function checkPhoneLayout(page, width) {
   await expect(page.locator('.guide-channels')).toBeFocused();
   await page.evaluate(() => window.primeBack());
   await expect(below).toBeFocused();
+  // Voltar pelas linhas que saíram da tela sem pular para o menu fixo.
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+  const last = grid.nth(5 * ref.columns + 1);
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport({ ratio: .98 });
+  for (let i = 4; i >= 0; i--) {
+    await page.keyboard.press('ArrowUp');
+    await expect(grid.nth(i * ref.columns + 1)).toBeFocused();
+  }
+  await expect(grid.nth(1)).toBeInViewport({ ratio: .98 });
   await page.keyboard.press('Escape');
   await expect(page.locator('.hero-actions .btn-primary')).toBeFocused();
   await page.keyboard.press('ArrowDown'); // seletor do destaque
@@ -1025,7 +1036,8 @@ async function checkPhoneLayout(page, width) {
     await page.keyboard.press('ArrowDown');
     const cards = page.locator('.rail-section').filter({ hasText: section }).locator('.rail > button');
     await expect(cards.first()).toBeFocused();
-    await expect(cards.first()).toBeInViewport();
+    await expect(cards.first()).toBeInViewport({ ratio: .98 });
+    expect((await page.locator('.header').boundingBox()).y).toBe(0);
     const image = cards.first().locator('img');
     await image.evaluate(img => img.decode());
     // Medir os dois vizinhos no mesmo quadro, mesmo durante o scroll-snap.
@@ -1037,6 +1049,12 @@ async function checkPhoneLayout(page, width) {
     expect(art.width).toBeCloseTo(card.width - 2, 0);
     expect(art.height).toBeGreaterThan(.65 * card.height);
     await expect(image).toHaveCSS('object-fit', 'contain');
+  }
+  for (const i of [1, 0]) {
+    await page.keyboard.press('ArrowUp');
+    const card = page.locator('.rail').nth(i).locator('button').first();
+    await expect(card).toBeFocused();
+    await expect(card).toBeInViewport({ ratio: .98 });
   }
 }
 
