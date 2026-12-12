@@ -4,50 +4,98 @@ import { h } from '../core/dom.js';
 import { store } from '../core/store.js';
 import { channelCard, posterCard } from './cards.js';
 
-// A fila pertence à grade, não ao catálogo. Só os canais em tela consultam
-// programação. Descartar a tela também descarta observadores e trabalho pendente.
+// O limite é compartilhado entre telas: sair de uma pasta não multiplica
+// consultas ainda em andamento. O cancelamento remove apenas trabalho pendente.
+const schedulers = new WeakMap();
+function schedulerFor(provider) {
+  if (schedulers.has(provider)) return schedulers.get(provider);
+  const queue = new Set();
+  let active = 0;
+  function drain() {
+    while (active < 3 && queue.size) {
+      const job = queue.values().next().value;
+      queue.delete(job);
+      if (!job.valid()) { job.discard(); continue; }
+      active++;
+      Promise.resolve().then(job.run).catch(() => {}).finally(() => { active--; drain(); });
+    }
+  }
+  const scheduler = { add(job) { queue.add(job); drain(); }, remove(job) { queue.delete(job); } };
+  schedulers.set(provider, scheduler);
+  return scheduler;
+}
+
+// Esperar a lista estabilizar evita EPG de pastas atravessadas rapidamente.
+// Os cards aparecem de imediato; somente a programação é adiada.
 export function visibleGuide(provider, render) {
   const channels = new WeakMap();
   const visible = new Set();
-  const queue = new Set();
-  let active = 0;
+  const jobs = new Map();
+  const scheduler = schedulerFor(provider);
   let stopped = false;
+  let timer;
 
-  async function load(card) {
-    const ch = channels.get(card);
-    const entries = await provider.epg(ch.id);
-    if (stopped || !card.isConnected) return;
+  function paint(card, ch, entries) {
     if (render) return render(card, ch, entries);
     ch.epg = nowPlaying(entries);
     const upcoming = entries.find(e => e.start > Date.now());
     card.querySelector('.ch-epg').textContent = ch.epg?.title || (upcoming ? `A seguir: ${upcoming.title}` : 'Sem programação');
     card.querySelector('.ch-bar i').style.width = `${(ch.epg?.progress || 0) * 100}%`;
   }
-
-  function drain() {
-    while (!stopped && !document.hidden && active < 3 && queue.size) {
-      const card = queue.values().next().value;
-      queue.delete(card);
-      if (!visible.has(card) || !card.isConnected) continue;
-      if (document.documentElement.classList.contains('player-open') && !card.closest('.is-preview')) continue;
-      active++;
-      load(card).finally(() => { active--; drain(); });
-    }
+  function allowed(card) {
+    return !stopped && !document.hidden && visible.has(card) && card.isConnected
+      && (!document.documentElement.classList.contains('player-open') || card.closest('.is-preview'));
+  }
+  function enqueue(card) {
+    if (!allowed(card) || jobs.has(card)) return;
+    const ch = channels.get(card);
+    const cached = provider.peekEpg?.(ch.id);
+    if (cached) { paint(card, ch, cached); return; }
+    const job = {
+      valid: () => allowed(card),
+      discard: () => { if (jobs.get(card) === job) jobs.delete(card); },
+      run: async () => {
+        try {
+          const entries = await provider.epg(ch.id);
+          if (allowed(card) && channels.get(card) === ch) paint(card, ch, entries);
+        } finally { if (jobs.get(card) === job) jobs.delete(card); }
+      },
+    };
+    jobs.set(card, job);
+    scheduler.add(job);
+  }
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(() => visible.forEach(enqueue), 400);
+  }
+  function cancel(card) {
+    const job = jobs.get(card);
+    if (job) { scheduler.remove(job); jobs.delete(card); }
   }
   const observer = new IntersectionObserver(entries => {
     for (const { target, isIntersecting } of entries) {
-      if (isIntersecting) { visible.add(target); queue.add(target); }
-      else { visible.delete(target); queue.delete(target); }
+      if (isIntersecting) {
+        visible.add(target);
+        const ch = channels.get(target);
+        const cached = provider.peekEpg?.(ch.id);
+        if (cached) paint(target, ch, cached);
+      } else { visible.delete(target); cancel(target); }
     }
-    drain();
+    schedule();
   });
-  const refresh = () => { visible.forEach(card => queue.add(card)); drain(); };
-  const timer = setInterval(refresh, 60000);
+  const refresh = () => schedule();
+  const interval = setInterval(refresh, 60000);
   const off = store.subscribe(reason => { if (reason === 'player:closed') refresh(); });
+  const visibility = () => { if (!document.hidden) schedule(); };
+  document.addEventListener('visibilitychange', visibility);
   return {
     observe(card, ch) { channels.set(card, ch); observer.observe(card); },
-    unobserve(card) { observer.unobserve(card); queue.delete(card); visible.delete(card); },
-    disconnect() { stopped = true; off(); clearInterval(timer); observer.disconnect(); queue.clear(); visible.clear(); },
+    unobserve(card) { observer.unobserve(card); cancel(card); visible.delete(card); },
+    disconnect() {
+      stopped = true; off(); clearTimeout(timer); clearInterval(interval);
+      document.removeEventListener('visibilitychange', visibility);
+      observer.disconnect(); for (const card of jobs.keys()) cancel(card); visible.clear();
+    },
   };
 }
 

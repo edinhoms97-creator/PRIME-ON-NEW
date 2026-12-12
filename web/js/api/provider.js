@@ -105,6 +105,7 @@ export class XtreamProvider {
     this.session = this.client.credentials;
     this.cache = new PlaylistCache(this.session);
     this.pending = new Map();
+    this.epgMemory = new Map();
     this.cacheSaved = true;
   }
 
@@ -225,10 +226,24 @@ export class XtreamProvider {
     return wallpaperUrl(id);
   }
 
+  peekEpg(id) {
+    const saved = this.epgMemory.get(id);
+    if (!saved || saved.revision !== this.catalog?.updatedAt || !fresh(saved.time, 30000)) return null;
+    return guideWindow(saved.rows);
+  }
+
   async epg(id, full = false, onPartial) {
     const read = (key, extended, limit) => this.cached(`${key}:${id}`, EPG_TTL,
       async () => guideWindow(await this.client.epg(id, extended, limit))).catch(() => []);
-    const summary = read('epg', false);
+    const revision = this.catalog?.updatedAt;
+    const cachedSummary = this.peekEpg(id);
+    const summary = cachedSummary ? Promise.resolve(cachedSummary) : read('epg', false).then(rows => {
+      if (!this.disposed && rows.length && this.catalog?.updatedAt === revision) {
+        if (this.epgMemory.size >= 500 && !this.epgMemory.has(id)) this.epgMemory.delete(this.epgMemory.keys().next().value);
+        this.epgMemory.set(id, { rows, time: Date.now(), revision });
+      }
+      return rows;
+    });
     if (!full) return guideWindow(await summary);
 
     // Uma fonte lenta não esconde a grade que a outra já trouxe. O player
@@ -268,6 +283,7 @@ export class XtreamProvider {
   dispose() {
     this.disposed = true;
     this.client.cancel();
+    this.epgMemory.clear();
     return this.cache.clear();
   }
 }

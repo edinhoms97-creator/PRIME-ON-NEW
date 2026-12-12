@@ -1997,3 +1997,51 @@ test.describe('Tipo de aparelho durante a reprodução', () => {
     }
   });
 });
+
+test('pastas de TV mudam sem esperar EPG e descartam consultas das pastas atravessadas', async ({ page }) => {
+  const catalog = data();
+  catalog.get_live_categories = [1, 2, 3].map(n => ({ category_id: n, category_name: `Pasta ${n}` }));
+  catalog.get_live_streams = [1, 2, 3].flatMap(n => Array.from({ length: 8 }, (_, i) => ({
+    stream_id: n * 100 + i, name: `Canal ${n}-${i}`, category_id: n,
+  })));
+  const calls = [];
+  const gate = Promise.withResolvers();
+  await page.route('https://panel.test/player_api.php*', async route => {
+    const url = new URL(route.request().url());
+    const action = url.searchParams.get('action') || 'login';
+    if (action === 'get_short_epg') {
+      calls.push(url.searchParams.get('stream_id'));
+      await gate.promise;
+    }
+    const body = await catalog[action];
+    if (!body) return route.abort();
+    await route.fulfill({ json: body, headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
+  });
+  try {
+    await page.goto(`${origin}/index.html`);
+    await page.locator('.field input').nth(0).fill('panel.test');
+    await page.locator('.field input').nth(1).fill('teste');
+    await page.locator('.field input').nth(2).fill('simulado');
+    await page.locator('.login-btn').click();
+    await expect(page.locator('[data-nav=home].is-active')).toBeVisible();
+    await go(page, 'tv');
+    // Uma única tarefa atravessa duas pastas sem esperar a rede nem o timer.
+    await page.evaluate(() => {
+      document.querySelector('[data-cat="1"]').click();
+      document.querySelector('[data-cat="2"]').click();
+      document.querySelector('[data-cat="3"]').click();
+    });
+    await expect(page.locator('.ch-card').first()).toContainText('Canal 3-0');
+    await expect.poll(() => calls.length).toBeGreaterThan(0);
+    expect(calls.every(id => Number(id) >= 300)).toBe(true);
+    expect(calls.length).toBeLessThanOrEqual(3);
+    gate.resolve();
+    await expect(page.locator('.ch-card').first().locator('.ch-epg')).toHaveText('Jornal do dia');
+    const firstCount = calls.filter(id => id === '300').length;
+    await page.locator('[data-cat="2"]').click();
+    await page.locator('[data-cat="3"]').click();
+    await expect(page.locator('.ch-card').first().locator('.ch-epg')).toHaveText('Jornal do dia', { timeout: 1000 });
+    await page.waitForTimeout(600);
+    expect(calls.filter(id => id === '300')).toHaveLength(firstCount);
+  } finally { gate.resolve(); }
+});
