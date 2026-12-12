@@ -1,5 +1,7 @@
 package com.primeon.stream;
 
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.res.AssetManager;
 import android.net.Uri;
 import android.webkit.RenderProcessGoneDetail;
@@ -7,6 +9,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
@@ -23,11 +26,14 @@ final class AppClient extends WebViewClient {
     private static final String DOMAIN = "appassets.androidplatform.net";
     static final String START = "https://" + DOMAIN + "/index.html";
     static final String USER_AGENT = "PRIME-ON/1.1 (Android)";
+    private static final String QUICK_ACCESS = "https://wa.link/dlcvup";
     private final AssetManager assets;
+    private final boolean quickAccess;
     private final Runnable rendererLost;
 
-    AppClient(AssetManager assets, Runnable rendererLost) {
+    AppClient(AssetManager assets, boolean quickAccess, Runnable rendererLost) {
         this.assets = assets;
+        this.quickAccess = quickAccess;
         this.rendererLost = rendererLost;
     }
 
@@ -37,6 +43,17 @@ final class AppClient extends WebViewClient {
 
     @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
         Uri uri = request.getUrl();
+        // Somente um gesto no link exato do QR pode abrir um app externo.
+        // A página remota nunca recebe o WebView com a ponte de sessão.
+        if (quickAccess && QUICK_ACCESS.equals(uri.toString()) && request.isForMainFrame()
+                && request.hasGesture() && !request.isRedirect()) {
+            try {
+                view.getContext().startActivity(new Intent(Intent.ACTION_VIEW, uri));
+            } catch (ActivityNotFoundException | SecurityException unavailable) {
+                Toast.makeText(view.getContext(), "Não foi possível abrir o link. Escaneie o QR Code.", Toast.LENGTH_LONG).show();
+            }
+            return true;
+        }
         return !local(uri) || !"/index.html".equals(uri.getPath());
     }
 

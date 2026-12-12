@@ -1,9 +1,15 @@
 package com.primeon.stream;
 
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.os.PatternMatcher;
 import android.os.SystemClock;
+import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -14,6 +20,7 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -40,6 +47,48 @@ public final class PlaybackTest {
     private static final String TITLE = "Teste nativo";
     private final String password = UUID.randomUUID().toString();
     private ActivityScenario<MainActivity> scenario;
+
+    @Test public void quickAccessKeepsLoginInWebView() throws Exception {
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            scenario = app;
+            await("QR Code local", "!document.getElementById('splash') && document.querySelector('.login-qr img')?.naturalWidth === 1024");
+            if ("false".equals(js("window.PrimeNative.canOpenQuickAccess()"))) {
+                assertEquals("true", js("document.querySelector('.login-qr').matches('div[role=img]:not([tabindex])')"));
+                return;
+            }
+            assertEquals("true", js("document.querySelector('a.login-qr')?.href === 'https://wa.link/dlcvup'"));
+            JSONArray center = new JSONArray(js("(() => { const r = document.querySelector('.login-qr-code').getBoundingClientRect();"
+                    + "return [(r.left+r.right)/(2*innerWidth), (r.top+r.bottom)/(2*innerHeight)] })()"));
+            int[] point = new int[2];
+            app.onActivity(activity -> {
+                WebView web = find(activity.getWindow().getDecorView(), WebView.class);
+                web.getLocationOnScreen(point);
+                point[0] += (int) (center.optDouble(0) * web.getWidth());
+                point[1] += (int) (center.optDouble(1) * web.getHeight());
+            });
+            // Interceptar a Intent antes de abrir qualquer aplicativo ou acessar a rede.
+            Instrumentation runner = InstrumentationRegistry.getInstrumentation();
+            IntentFilter link = new IntentFilter(Intent.ACTION_VIEW);
+            link.addDataScheme("https");
+            link.addDataAuthority("wa.link", null);
+            link.addDataPath("/dlcvup", PatternMatcher.PATTERN_LITERAL);
+            Instrumentation.ActivityMonitor monitor = runner.addMonitor(link, null, true);
+            try {
+                long now = SystemClock.uptimeMillis();
+                for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                    MotionEvent event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, point[0], point[1], 0);
+                    event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                    runner.sendPointerSync(event);
+                    event.recycle();
+                }
+                while (monitor.getHits() == 0 && SystemClock.uptimeMillis() - now < 5000) SystemClock.sleep(100);
+                assertEquals("Toque no QR Code deve abrir o link externo", 1, monitor.getHits());
+                assertEquals("true", js("location.hash === '#/login' && !!document.querySelector('.login-btn')"));
+            } finally {
+                runner.removeMonitor(monitor);
+            }
+        }
+    }
 
     @Test public void loginPlaybackBackAndCachedRelaunch() throws Exception {
         try (MockWebServer panel = new MockWebServer();
@@ -91,7 +140,11 @@ public final class PlaybackTest {
                     }
                     if ("get_vod_streams".equals(action)) data = "[{\"stream_id\":7,\"name\":\"" + TITLE
                             + "\",\"container_extension\":\"mp4\"}]";
-                    if ("get_vod_info".equals(action)) data = "{\"info\":{\"plot\":\"Ficha local\"}}";
+                    if ("get_vod_info".equals(action)) {
+                        String art = AppClient.START.replace("index.html", "assets/img/");
+                        data = "{\"info\":{\"plot\":\"Ficha local\",\"backdrop_path\":[\"" + art + "poster-o-confronto.jpg\"],"
+                                + "\"fanart\":\"" + art + "hist-1.jpg\"}}";
+                    }
                     // Sem cabeçalhos CORS: a consulta precisa atravessar AppClient.
                     return new MockResponse().setHeader("Content-Type", "application/json").setBody(data);
                 }
@@ -106,8 +159,9 @@ public final class PlaybackTest {
                 js("document.querySelectorAll('.field input').forEach((el,i) => el.value = ["
                         + JSONObject.quote(panel.url("/").toString()) + ",'teste','" + password + "'][i]);"
                         + "document.querySelector('.login-btn').click()");
-                String loaded = "document.querySelector('.hero-plot')?.textContent === 'Ficha local'";
-                await("playlist e ficha via Xtream", loaded);
+                String loaded = "document.querySelector('.hero-plot')?.textContent === 'Ficha local'"
+                        + " && document.querySelector('.hero-media img')?.src.endsWith('/hist-1.jpg')";
+                await("playlist, ficha e Hero horizontal via Xtream", loaded);
                 assertEquals(8, panel.getRequestCount()); // autenticação, seis listas, uma ficha
                 // Entregar o OK do controle ao WebView real, sem simular o gesto em JS.
                 js("document.querySelector('.tile-card').focus({preventScroll:true})");
@@ -129,8 +183,10 @@ public final class PlaybackTest {
                     View frame = (View) texture.getParent();
                     assertTrue(texture.getWidth() <= frame.getWidth() && texture.getHeight() <= frame.getHeight());
                 });
+                checkVideoClick("Pausar");
                 js("document.querySelector('.pbtn.is-main').click()");
                 await("pausa", "document.querySelector('.pbtn.is-main')?.getAttribute('aria-label') === 'Reproduzir'");
+                checkVideoClick("Reproduzir");
                 app.onActivity(MainActivity::onBackPressed);
                 await("Voltar", "!document.querySelector('.player') && !window.primeMediaEvent");
                 app.onActivity(activity -> assertNull(find(activity.getWindow().getDecorView(), TextureView.class)));
@@ -152,6 +208,7 @@ public final class PlaybackTest {
                 });
                 await("player em tela cheia", "!!document.querySelector('.player-hud')");
                 assertSame(preview, checkChannel(false));
+                checkVideoClick("Pausar");
                 app.onActivity(MainActivity::onBackPressed);
                 await("voltar ao mini player", guide);
                 assertSame(preview, checkChannel(true));
@@ -175,6 +232,12 @@ public final class PlaybackTest {
                 await("lista vazia", "!!document.querySelector('.users-empty') && window.PrimeNative.readUsers() === ''");
             }
         }
+    }
+
+    private void checkVideoClick(String action) throws InterruptedException {
+        String after = js("document.querySelector('.player-frame').click();"
+                + "document.querySelector('.pbtn.is-main').getAttribute('aria-label')");
+        assertEquals("O toque no vídeo alterou a reprodução", JSONObject.quote(action), after);
     }
 
     private void logout() throws InterruptedException {

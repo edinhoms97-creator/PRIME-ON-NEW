@@ -123,13 +123,8 @@ class Player {
     document.documentElement.classList.toggle('native-player', this.native && !demo);
     document.getElementById('overlays').appendChild(this.root);
     this.root.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') this.wake(); });
-    this.root.addEventListener('click', e => {
-      if (this.preview) return;
-      if (!this.failed && e.composedPath().includes(this.frame)) {
-        if (!this.root.classList.contains('is-idle')) this.toggle();
-      }
-      this.wake();
-    });
+    // O toque no vídeo só revela os controles, mesmo se já estiverem visíveis.
+    this.root.addEventListener('click', () => this.wake());
     this.onKey = e => this.key(e);
     this.onFullscreen = () => {
       this.full = document.fullscreenElement === this.root;
@@ -178,7 +173,6 @@ class Player {
     this.root.setAttribute('aria-label', `Reprodutor — ${this.opts.title}`);
     this.root.append(...this.controls);
     this.media?.sync?.();
-    this.media?.volume?.(this.volume, this.muted);
     if (this.failed) this.retry.focus({ preventScroll: true });
     else {
       this.root.focus({ preventScroll: true });
@@ -191,7 +185,6 @@ class Player {
     if (!this.live || this.preview) return this.close();
     this.preview = true;
     this.exitFullscreen();
-    this.media?.volume?.(this.volume, true);
     clearTimeout(this.idleTimer);
     clearTimeout(this.zapTimer);
     this.root.classList.remove('is-idle', 'is-zapping');
@@ -220,8 +213,9 @@ class Player {
     const url = alternate ? this.opts.alternateUrl : this.opts.url;
     if (!url && !this.opts.demo) return this.fail('stream');
     try {
+      // Prévia e tela cheia compartilham o áudio, inclusive o mudo escolhido pelo usuário.
       this.media = createMedia(this.frame, {
-        ...this.opts, url, startAt: this.current, volume: this.volume, muted: this.preview || this.muted, cover: this.cover,
+        ...this.opts, url, startAt: this.current, volume: this.volume, muted: this.muted, cover: this.cover,
       }, event => {
         if (sequence === this.sequence && !this.closed) this.onMedia(event);
       });

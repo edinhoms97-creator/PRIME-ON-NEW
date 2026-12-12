@@ -2,6 +2,8 @@ package com.primeon.stream;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -23,6 +25,12 @@ public final class MainActivity extends Activity {
     private boolean fullscreen = true;
     private boolean foreground;
     private boolean rendererLost;
+    private boolean quickAccess;
+
+    // TVs e boxes continuam apenas com a imagem, mesmo com mouse ou touch conectado.
+    static boolean supportsQuickAccess(int uiMode, boolean touchscreen, boolean tvFeature) {
+        return touchscreen && !tvFeature && (uiMode & Configuration.UI_MODE_TYPE_MASK) != Configuration.UI_MODE_TYPE_TELEVISION;
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override protected void onCreate(Bundle state) {
@@ -48,7 +56,12 @@ public final class MainActivity extends Activity {
         // usam respectivamente o interceptador local e o MediaPlayer nativo.
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         CookieManager.getInstance().setAcceptCookie(false);
-        web.setWebViewClient(new AppClient(getAssets(), () -> {
+        PackageManager pm = getPackageManager();
+        @SuppressWarnings("deprecation") // Boxes que ainda anunciam apenas FEATURE_TELEVISION.
+        boolean tv = pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) || pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION);
+        quickAccess = supportsQuickAccess(getResources().getConfiguration().uiMode,
+                pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN), tv);
+        web.setWebViewClient(new AppClient(getAssets(), quickAccess, () -> {
             rendererLost = true;
             player.release();
             finish();
@@ -145,6 +158,7 @@ public final class MainActivity extends Activity {
     /** A ponte não navega, não abre arquivos e não fornece HTTP arbitrário ao JS. */
     public final class Bridge {
         @JavascriptInterface public int apiVersion() { return 2; }
+        @JavascriptInterface public boolean canOpenQuickAccess() { return quickAccess; }
         @JavascriptInterface public String readSession() { return vault.read(); }
         @JavascriptInterface public boolean writeSession(String value) { return vault.write(value); }
         @JavascriptInterface public String readUsers() { return vault.readUsers(); }

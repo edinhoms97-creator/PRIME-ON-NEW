@@ -29,6 +29,50 @@ function heroBanner(featured) {
         h('button', { class: 'btn btn-ghost', focusable: true, onClick: () => openInfo(item) },
           h('span', { html: icon('info') }), 'Mais informações'))), dots);
 
+  let artRequest = 0;
+  let posterWidth = 0;
+  async function paintArt(next) {
+    const request = ++artRequest;
+    const summary = featured[index];
+    const live = next.kind === 'live';
+    const fallback = './assets/img/hero.jpg';
+    const sources = [
+      next.backdrop, ...(next.altBackdrops || []), summary.backdrop, ...(summary.altBackdrops || []),
+      next.poster, summary.poster,
+    ];
+    media.classList.toggle('hero-live', live && !!next.logo);
+    if (live || item?.key !== next.key) {
+      clear(media);
+      posterWidth = 0;
+    }
+    if (live) {
+      media.appendChild(artwork([...sources, fallback], '', true));
+      return;
+    }
+
+    // Alguns painéis repetem a capa vertical no campo de fundo. Conferir a
+    // proporção real antes de exibir a imagem, não o nome do campo ou da URL.
+    for (const src of new Set(sources.filter(Boolean))) {
+      const image = h('img', { src, alt: '', decoding: 'async' });
+      const loaded = await image.decode().then(() => true, () => false);
+      if (request !== artRequest || !hero.isConnected) return;
+      if (!loaded || image.naturalWidth <= 1 || image.naturalHeight <= 1) continue;
+      if (image.naturalWidth / image.naturalHeight >= 1.5) {
+        clear(media).appendChild(image);
+        posterWidth = Infinity; // não substituir um fundo da lista por uma capa da ficha
+        return;
+      }
+      // Mostrar a melhor capa disponível enquanto buscamos uma arte horizontal.
+      if (image.naturalWidth <= posterWidth) continue;
+      posterWidth = image.naturalWidth;
+      image.className = 'hero-poster';
+      const wash = h('div', { class: 'hero-wash' });
+      wash.style.backgroundImage = `url(${JSON.stringify(image.src)})`;
+      clear(media).append(wash, image);
+    }
+    if (!media.firstChild) media.appendChild(artwork([fallback], '', true));
+  }
+
   function paint(next) {
     const live = next.kind === 'live';
     const seasons = next.seasons?.length;
@@ -46,13 +90,7 @@ function heroBanner(featured) {
     });
     plot.textContent = live ? next.epg?.desc || 'Programação ao vivo' : next.plot || 'Sinopse não disponível para este título.';
     if (!item || next.key !== item.key || next.backdrop !== item.backdrop || next.altBackdrops !== item.altBackdrops || next.poster !== item.poster) {
-      clear(media);
-      const summary = featured[index];
-      media.classList.toggle('hero-live', live && !!next.logo);
-      media.appendChild(artwork([
-        next.backdrop, ...(next.altBackdrops || []), summary.backdrop, ...(summary.altBackdrops || []),
-        next.poster, summary.poster, './assets/img/hero.jpg',
-      ], '', true));
+      paintArt(next);
     }
     item = next;
   }

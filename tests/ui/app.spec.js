@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { resolve, sep } from 'node:path';
 import { readFileSync } from 'node:fs';
 
@@ -242,7 +243,7 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
   await expect(page.locator('.guide-name')).toHaveText('Canal 8');
   await expect(page.locator('.player button, .player [role=button]')).toHaveCount(0);
   const videoId = (await log()).at(-1).id;
-  expect((await log()).at(-1)).toMatchObject({ live: true, volume: 0, cover: true });
+  expect((await log()).at(-1)).toMatchObject({ live: true, volume: 1, cover: true });
   const mini = await page.locator('.guide-screen').boundingBox();
   const { width, height } = page.viewportSize();
   expect(await page.evaluate(() => window.areas.at(-1))).toEqual([videoId, mini.x / width, mini.y / height,
@@ -250,7 +251,7 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
   await page.keyboard.press('Enter');
   await expect(page.locator('.player-title')).toHaveText('Canal 8');
   expect(await page.evaluate(() => window.areas.at(-1))).toEqual([videoId, 0, 0, 1, 1]);
-  expect(await page.evaluate(() => window.volumes.at(-1))).toEqual([videoId, 1]);
+  expect(await page.evaluate(() => window.volumes)).toEqual([]); // sem alternar mudo ao expandir
   expect((await log()).at(-1).id).toBe(videoId);
   await page.keyboard.press('a');
   await page.keyboard.press('ArrowDown');
@@ -266,15 +267,27 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
   await expect(page.locator('.err-text')).toBeVisible();
   await page.getByText('Tentar novamente').click();
   const retry = (await log()).at(-1).id;
+  expect((await log()).at(-1).volume).toBe(1);
+  await page.locator('.vol input').fill('0.4');
   await page.evaluate(() => window.primeBack());
   await expect(page.locator('.player.is-preview .guide-epg')).toBeVisible();
-  expect(await page.evaluate(() => window.volumes.at(-1))).toEqual([retry, 0]);
+  expect(await page.evaluate(() => window.volumes.at(-1))).toEqual([retry, 0.4]);
   expect((await log()).at(-1).id).toBe(retry);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await log()).at(-1)).toMatchObject({ live: true, volume: 0.4 });
+  const changed = (await log()).at(-1).id;
+  expect(changed).not.toBe(retry);
+  await page.keyboard.press('Enter');
+  await page.locator('.vol button').click();
+  await page.evaluate(() => window.primeBack());
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await log()).at(-1)).toMatchObject({ live: true, volume: 0 });
+  const muted = (await log()).at(-1).id;
   await page.keyboard.press('ArrowDown');
   await page.evaluate(() => window.primeSuspend());
   await expect(page.locator('.player')).toHaveCount(0);
   await page.waitForTimeout(350);
-  expect((await log()).at(-1).stop).toBe(retry);
+  expect((await log()).at(-1).stop).toBe(muted);
   const events = await log();
   expect(events.filter(e => e.id).map(e => e.id)).toEqual(events.filter(e => e.stop).map(e => e.stop));
 });
@@ -301,7 +314,11 @@ test('vídeo real da Home: proporção, play, pause, volume, aspecto e liberaç�
   await expect(media).toHaveCSS('object-fit', 'contain');
   await expect.poll(() => media.evaluate(v => v.videoWidth)).toBe(160);
   await expect.poll(() => media.evaluate(v => v.currentTime)).toBeGreaterThan(0);
+  await media.click(); // o HUD já está visível; não pausar o filme
+  expect(await media.evaluate(v => v.paused)).toBe(false);
   await player.locator('.is-main').click();
+  expect(await media.evaluate(v => v.paused)).toBe(true);
+  await media.click(); // nem retomar sem apertar o botão de reprodução
   expect(await media.evaluate(v => v.paused)).toBe(true);
   await player.locator('[title="Avançar 10s"]').click();
   await expect.poll(() => media.evaluate(v => v.currentTime)).toBeGreaterThanOrEqual(10);
@@ -357,14 +374,17 @@ for (const format of ['m3u8', 'ts']) {
     await page.locator('.hero-actions .btn-primary').click();
     const video = page.locator('video');
     await expect.poll(() => video.evaluate(v => v.currentTime)).toBeGreaterThan(0);
-    const initial = await video.evaluate(v => { window.initial = v; return [v.videoWidth, v.videoHeight, v.muted]; });
-    expect(initial).toEqual([160, 120, true]);
+    const initial = await video.evaluate(v => { window.initial = v; return [v.videoWidth, v.videoHeight, v.muted, v.volume]; });
+    expect(initial).toEqual([160, 120, false, 1]);
+    await expect.poll(() => video.evaluate(v => v.webkitAudioDecodedByteCount)).toBeGreaterThan(0);
     await expect(video).toHaveCSS('object-fit', 'fill');
     await expect(page.locator('.guide-epg')).toContainText('Jornal do dia');
     await checkCorners(video);
     await page.locator('.guide-screen').click();
     await expect(page.locator('.player-hud')).toBeVisible();
+    await video.click();
     expect(await video.evaluate(v => v === window.initial && !v.paused && !v.muted)).toBe(true);
+    await page.locator('.vol input').fill('0.55');
     await page.addStyleTag({ content: '.player-hud{visibility:hidden}' });
     for (const [width, height] of [[960, 432], [800, 600], [1280, 720]]) {
       await page.setViewportSize({ width, height });
@@ -382,7 +402,7 @@ for (const format of ['m3u8', 'ts']) {
     await expect(video).toHaveCSS('object-fit', 'fill');
     await page.keyboard.press('Escape');
     await expect(page.locator('.guide-epg')).toBeVisible();
-    expect(await video.evaluate(v => v === window.initial && !v.paused && v.muted)).toBe(true);
+    expect(await video.evaluate(v => v === window.initial && !v.paused && !v.muted && v.volume === 0.55)).toBe(true);
     expect(requested).toContain(`12.${format}`);
     expect(requested).not.toContain(format === 'ts' ? '12.m3u8' : '12.ts');
     await page.keyboard.press('Escape');
@@ -452,6 +472,71 @@ test('Hero usa o fanart da ficha antes do pôster e a atualização automática 
   await page.clock.fastForward(61 * 60000);
   await expect(page.locator('.hero-title')).toHaveText('Nova estreia');
   expect(calls.filter(action => action === 'get_vod_streams')).toHaveLength(2);
+});
+
+test('Hero escolhe pela proporção, mesmo quando o primeiro fundo válido é um pôster', async ({ page }) => {
+  await page.setViewportSize({ width: 838, height: 393 });
+  const catalog = data();
+  const poster = `${origin}/assets/img/poster-o-confronto.jpg`;
+  const wide = `${origin}/assets/img/hist-1.jpg`;
+  catalog.get_vod_categories[0].category_name = 'Lançamentos';
+  catalog.get_vod_streams = [
+    { stream_id: 1, category_id: 1, name: 'Título A', stream_icon: poster, backdrop_path: [poster, wide] },
+    { stream_id: 2, category_id: 1, name: 'Título B', stream_icon: poster, backdrop_path: [wide] },
+  ];
+  await login(page, catalog);
+  const image = page.locator('.hero-media img');
+  await expect(image).toHaveAttribute('src', wide);
+  await expect(image).toHaveCSS('object-fit', 'cover');
+  await expect(image).toHaveCSS('object-position', '72% 42%');
+  const frame = await image.boundingBox();
+  await expect(page.locator('.tile-card[data-key="vod:1"] .tile img')).toHaveAttribute('src', poster);
+  await page.locator('.hero-dots button').nth(1).click();
+  await expect(page.locator('.hero-title')).toHaveText('Título B');
+  await expect(image).toHaveAttribute('src', wide);
+  expect(await image.boundingBox()).toEqual(frame);
+});
+
+test('Hero encaixa a capa vertical e ignora uma imagem atrasada do destaque anterior', async ({ page }) => {
+  const catalog = data();
+  const poster = `${origin}/assets/img/poster-ultimo-suspiro.jpg`;
+  const late = 'https://panel.test/imagem-atrasada.jpg';
+  const gate = Promise.withResolvers();
+  const requested = Promise.withResolvers();
+  await page.route(late, async route => {
+    requested.resolve();
+    await gate.promise;
+    await route.fulfill({ path: resolve(root, 'assets/img/hist-2.jpg') });
+  });
+  catalog.get_vod_categories[0].category_name = 'Lançamentos';
+  catalog.get_vod_streams = [
+    { stream_id: 1, name: 'Primeiro', category_id: 1, backdrop_path: [late] },
+    { stream_id: 2, name: 'Segundo', category_id: 1, stream_icon: poster },
+  ];
+  await login(page, catalog);
+  await requested.promise;
+  const response = page.waitForResponse(late);
+  await page.locator('.hero-dots button').nth(1).click();
+  const image = page.locator('.hero-media img');
+  await expect(image).toHaveAttribute('src', poster);
+  gate.resolve();
+  await response;
+  for (const [width, height] of [[838, 393], [1376, 768], [640, 360], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    await expect(image).toHaveCSS('object-fit', 'contain');
+    // Ler os dois retângulos no mesmo frame durante o redimensionamento.
+    const { box, hero, aspect } = await image.evaluate(i => ({
+      box: i.getBoundingClientRect().toJSON(), hero: i.closest('.hero').getBoundingClientRect().toJSON(),
+      aspect: i.naturalWidth / i.naturalHeight,
+    }));
+    expect(box.width / box.height).toBeCloseTo(aspect, 3);
+    expect(box.y).toBeCloseTo(hero.y, 1);
+    expect(box.height).toBeCloseTo(hero.height, 1);
+    expect(box.x).toBeGreaterThan(hero.width / 2);
+    expect(box.x + box.width).toBeLessThanOrEqual(hero.width);
+  }
+  await expect(image).toHaveAttribute('src', poster);
+  await expect(page.locator('.hero-title')).toHaveText('Segundo');
 });
 
 test('Info abre programação por dia além dos 12 primeiros itens, sem lotar o card ou exceder 72 horas', async ({ page }) => {
@@ -541,6 +626,47 @@ test('segurar Enter alterna uma vez, mesmo com repetição, e o toque curto cont
 
 test.describe('Tela de toque', () => {
   test.use({ hasTouch: true });
+  test('QR Code no celular: toque no PNG original abre o destino sem substituir o login', async ({ page, context }) => {
+    // A página aberta pelo link também fica inteiramente local ao teste.
+    await context.route('**/*', route => route.fulfill({ contentType: 'text/html', body: '' }));
+    await page.setViewportSize({ width: 838, height: 393 });
+    await page.goto(`${origin}/index.html`);
+    const qr = page.getByRole('link', { name: /QR Code/ });
+    const image = qr.locator('img');
+    await expect(image).toHaveAttribute('src', './assets/img/wa-link-dlcvup-qr.png');
+    await expect(image).toHaveJSProperty('naturalWidth', 1024);
+    const bytes = readFileSync(resolve(root, 'assets/img/wa-link-dlcvup-qr.png'));
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe('9e4ba7c0b6ed9a657401dcd2a406a789115c8a24ef480e301b50c1023077936e');
+    await page.locator('.field input').first().fill('panel.test');
+    const opened = page.waitForEvent('popup');
+    await image.tap();
+    const tab = await opened;
+    await expect(tab).toHaveURL('https://wa.link/dlcvup');
+    expect(await tab.evaluate(() => [window.opener, document.referrer])).toEqual([null, '']);
+    await tab.close();
+    await expect(page.locator('.field input').first()).toHaveValue('panel.test');
+  });
+
+  test('QR Code na TV: somente a imagem, sem link, foco ou ação por toque', async ({ page, context }) => {
+    await page.addInitScript(() => { window.PrimeNative = { canOpenQuickAccess: () => false }; });
+    await page.goto(`${origin}/index.html`);
+    const qr = page.getByRole('img', { name: /QR Code/ });
+    await expect(qr.locator('img')).toHaveJSProperty('naturalHeight', 1024);
+    await expect(qr.locator('strong')).toHaveText('QR CODE');
+    await expect(qr.locator('span')).toHaveText('ACESSO RÁPIDO');
+    await expect(qr).toHaveJSProperty('tabIndex', -1);
+    await expect(page.locator('a, .login-qr[data-focus], .login-qr button')).toHaveCount(0);
+    const login = page.url();
+    await qr.tap();
+    await qr.click();
+    await expect(page).toHaveURL(login);
+    expect(context.pages()).toHaveLength(1);
+    await page.locator('.login-btn').focus();
+    await page.keyboard.press('ArrowRight');
+    // O controle continua navegando pelos campos, sem parar no QR.
+    await expect(page.locator('.field input').last()).toBeFocused();
+  });
+
   test('toque longo não abre o item ao soltar; deslizar não adiciona', async ({ page }) => {
     await page.goto(`${origin}/index.html?demo=1`);
     await go(page, 'filmes');
@@ -570,8 +696,9 @@ test('Usuários fica à esquerda e o teclado não desloca o formulário de login
   await expect(page.locator('#splash')).toHaveCount(0);
   const userButton = page.getByRole('button', { name: 'USUÁRIOS' });
   const card = page.locator('.login-card');
+  const qr = page.locator('.login-qr');
   const password = page.locator('.field input').last();
-  for (const [width, height] of [[1376, 768], [800, 450], [640, 360], [720, 320], [390, 844]]) {
+  for (const [width, height] of [[1376, 768], [800, 450], [640, 360], [720, 320], [568, 320], [390, 844]]) {
     await page.setViewportSize({ width, height });
     await page.waitForFunction(() => document.querySelector('.login').offsetHeight === innerHeight);
     const button = await userButton.boundingBox();
@@ -581,11 +708,18 @@ test('Usuários fica à esquerda e o teclado não desloca o formulário de login
     expect(button.y).toBeCloseTo(entry.y, 0);
     expect(entry.y + entry.height).toBeLessThan(height);
     const initial = await card.boundingBox();
+    const code = await qr.boundingBox();
+    if (width === 1376) expect([code.x, code.y, code.width, code.height].map(Math.round)).toEqual([1053, 203, 266, 330]);
+    if (width > height) expect(code.x).toBeGreaterThan(initial.x + initial.width);
+    else expect(code.y).toBeGreaterThan(initial.y + initial.height);
+    expect(code.x + code.width).toBeLessThan(width);
+    expect(code.y + code.height).toBeLessThan(height);
     await password.focus();
     await page.setViewportSize({ width, height: Math.round(height * .52) });
     await page.keyboard.type('exemplo');
     expect(await card.boundingBox()).toEqual(initial);
     expect(await userButton.boundingBox()).toEqual(button);
+    expect(await qr.boundingBox()).toEqual(code);
     await page.setViewportSize({ width, height });
   }
   await page.locator('.field input').first().focus();
@@ -733,6 +867,28 @@ test('EPG independe de vídeo com erro e descarta horários atrasados ao trocar 
 
 test.describe('Toque no guia de TV', () => {
   test.use({ hasTouch: true });
+  test('toques no vídeo mostram o HUD sem pausar nem retomar a transmissão', async ({ page }) => {
+    await page.clock.install();
+    await page.goto(`${origin}/index.html?demo=1#/tv`);
+    await page.locator('.ch-card').first().tap();
+    await page.locator('.guide-screen').tap();
+    const player = page.locator('.player');
+    const button = player.locator('.pbtn.is-main');
+    await expect(button).toHaveAttribute('aria-label', 'Pausar');
+    await page.clock.fastForward(3500);
+    await expect(player).toHaveClass(/is-idle/);
+    await player.locator('.player-frame').tap();
+    await expect(player).not.toHaveClass(/is-idle/);
+    await player.locator('.player-frame').tap();
+    await expect(button).toHaveAttribute('aria-label', 'Pausar');
+    await button.tap();
+    await expect(button).toHaveAttribute('aria-label', 'Reproduzir');
+    await player.locator('.player-frame').tap();
+    await expect(button).toHaveAttribute('aria-label', 'Reproduzir');
+    await button.tap();
+    await expect(button).toHaveAttribute('aria-label', 'Pausar');
+  });
+
   test('prévia acima da programação, sem botões, e ida e volta ao vídeo por toque', async ({ page }) => {
     await page.goto(`${origin}/index.html?demo=1#/tv`);
     await page.locator('.ch-card').first().tap();

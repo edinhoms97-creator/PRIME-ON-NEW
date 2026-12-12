@@ -6,6 +6,22 @@ import { XtreamError } from '../api/xtream.js';
 import { toast } from '../ui/toast.js';
 import { loadingScreen } from '../ui/states.js';
 
+function quickAccess() {
+  const native = globalThis.PrimeNative;
+  // Na TV nem o mouse nem o OK do controle devem abrir um link. No APK
+  // a decisão vem do Android, independentemente da resolução da tela.
+  const mobile = native ? native.canOpenQuickAccess?.()
+    : navigator.maxTouchPoints > 0 && !/\b(tv|smart[- ]?tv|googletv|hbbtv|aft\w+)\b/i.test(navigator.userAgent);
+  const props = mobile ? {
+    href: 'https://wa.link/dlcvup', target: native ? null : '_blank', rel: 'noopener noreferrer',
+    'aria-label': 'QR Code — Acesso rápido. Abrir link do WhatsApp',
+  } : { role: 'img', 'aria-label': 'QR Code — Acesso rápido. Escaneie com o celular' };
+  return h(mobile ? 'a' : 'div', { class: 'login-qr', ...props },
+    h('strong', {}, 'QR CODE'), h('span', {}, 'ACESSO RÁPIDO'),
+    h('div', { class: 'login-qr-code' },
+      h('img', { src: './assets/img/wa-link-dlcvup-qr.png', alt: '', draggable: 'false' })));
+}
+
 /**
  * Tela de login Xtream Codes.
  * Valida em player_api.php; em caso de falha mostra o motivo exato.
@@ -81,8 +97,9 @@ export function renderLogin(initialError = '') {
     form,
     h('div', { class: 'login-foot' },
       demo,
-      h('span', { class: 'login-link', style: { textDecoration: 'none', cursor: 'default' } }, 'v1.1.3')),
-    h('p', { class: 'login-note' }, 'Prefira HTTPS. Seus acessos ficam salvos neste aparelho. Para removê-los, abra Usuários.'));
+      h('span', { class: 'login-link', style: { textDecoration: 'none', cursor: 'default' } }, 'v1.1.4')),
+    h('p', { class: 'login-note' }, 'Prefira HTTPS. Seus acessos ficam salvos neste aparelho. Para removê-los, abra Usuários.'),
+    quickAccess());
 
   login.appendChild(card);
   const el = h('div', { class: 'screen' }, login);
@@ -137,7 +154,9 @@ export function renderLogin(initialError = '') {
     width = window.innerWidth;
     const height = window.innerHeight;
     login.style.height = `${height}px`;
-    login.classList.toggle('login--compact', height <= 420);
+    const stacked = width <= 530 && height >= 540;
+    login.classList.toggle('login--stacked', stacked);
+    login.classList.toggle('login--compact', height <= 420 || (stacked && height <= 630));
     login.classList.toggle('login--short', height <= 350 || width / height >= 2.3);
   }
   fixHeight();

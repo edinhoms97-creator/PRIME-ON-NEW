@@ -270,10 +270,19 @@ export class XtreamClient {
 
   metadata(row) {
     const [backdrop, ...alternatives] = this.backdrops(row);
+    const cover = row.cover_big || row.movie_image || row.cover || row.stream_icon;
+    const poster = this.image(cover);
+    // O Hero pode receber uma imagem horizontal junto da capa. Preservar a
+    // escolha original de poster e backdrop para os cards e a ficha.
+    for (const source of [row.backdrop_url, row.landscape, row.movie_image, row.cover, row.stream_icon]) {
+      if (!source || source === cover || source === '0') continue;
+      const url = this.image(source);
+      if (url && url !== poster && url !== backdrop && !alternatives.includes(url)) alternatives.push(url);
+    }
     const date = clean(row.year || row.releaseDate || row.releasedate || row.release_date);
     const data = {
       title: clean(row.name || row.title),
-      poster: this.image(row.cover_big || row.movie_image || row.cover || row.stream_icon),
+      poster,
       backdrop, altBackdrops: alternatives.length ? alternatives : null,
       plot: clean(row.plot || row.description),
       year: date.match(/\b(?:19|20)\d\d\b/)?.[0],
@@ -295,7 +304,12 @@ export class XtreamClient {
   async vodInfo(id) {
     const data = await this.request('get_vod_info', { vod_id: id });
     const movie = data.movie_data || {};
-    const info = { ...this.metadata(movie), ...this.metadata(data.info || {}) };
+    const base = this.metadata(movie);
+    const info = { ...base, ...this.metadata(data.info || {}) };
+    // A ficha e movie_data podem trazer artes diferentes para o mesmo título.
+    const choices = new Set([...(info.altBackdrops || []), base.backdrop, ...(base.altBackdrops || []), base.poster]);
+    const extra = [...choices].filter(url => url && url !== info.backdrop && url !== info.poster);
+    if (extra.length) info.altBackdrops = extra;
     const ext = extension(movie.container_extension || data.info?.container_extension);
     if (!Object.keys(info).length && !ext) throw new XtreamError('empty');
     if (ext) info.ext = ext;

@@ -99,6 +99,24 @@
 }
 .login-users span{display:flex}
 .login-users svg{width:1.35rem;height:1.35rem}
+/* Acesso rápido: painel de 266 × 330 no quadro de referência de 1376 × 768.
+   Usar a unidade em para escalar o conjunto sem distorcer a matriz do QR. */
+.login-qr{
+  position:absolute;left:calc(100% + 2.375rem);top:calc(50% - 1em);transform:translateY(-50%);
+  display:flex;flex-direction:column;align-items:center;width:16.625em;height:20.625em;padding-top:1.4375em;
+  font-size:min(1rem,1.163vw);white-space:nowrap;user-select:none;border-radius:1.45em;
+  background:radial-gradient(105% 120% at 10% 0%,#2b2b2b,transparent 85%),linear-gradient(165deg,#181818,#0c0c0c);
+  box-shadow:inset 0 0 0 .125em rgba(255,255,255,.54);
+}
+.login-qr strong{color:#fff;font-size:1.25em;font-weight:600;line-height:1.25;letter-spacing:.05em;transform:scaleX(.88)}
+.login-qr span{color:#929292;font-size:.9375em;line-height:1.6;letter-spacing:.11em;transform:scaleX(.94)}
+.login-qr-code{
+  position:absolute;left:1.5em;bottom:1.625em;width:13.375em;height:13.375em;overflow:hidden;
+  display:flex;align-items:center;justify-content:center;border-radius:.5em;background:#fff;box-shadow:0 0 0 .25em #4b4b4b;
+}
+/* Ajustar somente a margem branca do PNG original à moldura. */
+.login-qr-code img{flex:none;width:118.5%;max-width:none;transform:translateY(-.2%);filter:contrast(1.26)}
+a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
 .users-layer{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.82);z-index:2}
 .users-panel{max-height:92%;display:flex;flex-direction:column;animation:none}
 .users-panel .login-title{font-size:2.3rem}
@@ -116,19 +134,24 @@
 .login--compact .login-card{padding:1.25rem var(--card-pad)}
 .login--compact .login-sub{margin-bottom:1rem}
 .login--compact .field,.login--compact .login-btn{height:3.1rem}
-@media (max-width:700px){
-  .login--fixed{
-    --side-space:calc(var(--users-w) + var(--users-gap));
-    padding-left:clamp(0px,43rem + 2 * var(--side-space) - 100vw,var(--side-space));
-  }
-  .login--fixed > .login-card{max-width:calc(100vw - var(--side-space) - 2rem)}
+@media (max-width:900px){
+  .login-qr{left:calc(100% + var(--users-gap))}
+  .login--fixed > .login-card{max-width:55vw}
+}
+@media (max-width:780px){
+  .login--fixed{--users-w:19.35vw;--users-gap:1.6vw}
   .login-users{font-size:.85rem;gap:.5rem}
 }
 @media (max-width:530px){
-  .login--fixed{padding-left:0}
-  .login--fixed > .login-card{max-width:94vw}
+  .login--fixed{--users-w:10rem;padding-right:28vw}
+  .login--fixed > .login-card{max-width:68vw}
+  .login-qr{font-size:1.45vw}
   .login-users{position:static;height:auto;order:-1}
   .login-foot{gap:.3rem}
+  .login--stacked{--qr-unit:1rem;padding:0 0 calc(22 * var(--qr-unit))}
+  .login--stacked.login--compact{--qr-unit:.82rem}
+  .login--stacked > .login-card{max-width:94vw}
+  .login--stacked .login-qr{font-size:var(--qr-unit);left:50%;top:calc(100% + 1.35em);transform:translateX(-50%)}
 }
 .login--short .login-card{padding-block:.9rem}
 .login--short .login-title{font-size:2.35rem}
@@ -150,6 +173,14 @@
   padding:calc(var(--header-h) + 1.9rem) var(--shell-x) 1.4rem;overflow:hidden}
 .hero-media{position:absolute;inset:0;z-index:0}
 .hero-media img{width:100%;height:100%;object-fit:cover;object-position:72% 42%;filter:grayscale(.2) contrast(1.05) brightness(.88)}
+/* Sem arte panorâmica, encaixar a capa pela altura. Só a luz difusa da
+   própria imagem preenche as laterais, sob os gradientes originais do Hero. */
+.hero-wash{position:absolute;inset:-10%;background-size:100% 100%;filter:blur(1.9rem) saturate(.7) brightness(.58)}
+.hero-media .hero-poster{
+  position:absolute;top:0;left:78%;transform:translateX(-78%);width:auto;object-fit:contain;object-position:center;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent);
+}
 .hero-media.hero-live img{object-fit:contain;width:35%;height:50%;position:absolute;right:6%;top:28%;object-position:center}
 .hero-shade{position:absolute;inset:0;z-index:1;background:var(--grad-fade-left),var(--grad-fade-bottom)}
 .hero-content{position:relative;z-index:2;max-width:44rem;animation:fadeIn 520ms var(--ease-out) both}

@@ -136,6 +136,21 @@ test('aceita backdrop e fanart do painel, inclusive arrays em texto, sem links i
   assert.equal(client.metadata({ backdrop_path: [], fanart: '/fundo.jpg' }).backdrop, 'https://painel.test:8443/fundo.jpg');
 });
 
+test('Hero tem as artes alternativas da ficha e de movie_data sem mudar o pôster do catálogo', async t => {
+  const client = make();
+  t.mock.method(client, 'request', async () => ({
+    movie_data: { stream_id: 3, backdrop_path: ['/cena.jpg'], stream_icon: '/mini.jpg' },
+    info: {
+      cover_big: '/capa.jpg', movie_image: '/horizontal.jpg', backdrop_path: ['/capa.jpg'],
+      landscape: 'https://img.test/?password=teste', stream_icon: 'javascript:alert(1)',
+    },
+  }));
+  const film = await client.vodInfo(3);
+  assert.equal(film.poster, client.image('/capa.jpg'));
+  assert.equal(film.backdrop, client.image('/capa.jpg'));
+  assert.deepEqual(film.altBackdrops, ['/horizontal.jpg', '/cena.jpg', '/mini.jpg'].map(path => client.image(path)));
+});
+
 test('EPG aceita listas diretas e aninhadas, Base64, relógio IANA e datas absolutas', async t => {
   const api = make();
   const result = t.mock.method(api, 'request', async () => ({

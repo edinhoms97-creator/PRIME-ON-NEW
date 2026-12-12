@@ -1,5 +1,7 @@
 package com.primeon.stream;
 
+import android.content.res.Configuration;
+
 import java.util.Arrays;
 
 /** Testes JVM sem emulador, rede nem dependências externas. */
@@ -33,7 +35,15 @@ public final class NativeChecks {
                 "https://appassets.androidplatform.net/index.html", "http://?nohost", "http://bad host"}) {
             if (AppClient.http(invalid) != null) throw new AssertionError(invalid);
         }
-        System.out.println("OK: mini player, TV em 16:9 sem corte, VOD e validação do destino Android");
+        int phone = Configuration.UI_MODE_TYPE_NORMAL | Configuration.UI_MODE_NIGHT_YES;
+        int tv = Configuration.UI_MODE_TYPE_TELEVISION | Configuration.UI_MODE_NIGHT_NO;
+        if (!MainActivity.supportsQuickAccess(phone, true, false)
+                || MainActivity.supportsQuickAccess(tv, true, false)
+                || MainActivity.supportsQuickAccess(phone, true, true)
+                || MainActivity.supportsQuickAccess(phone, false, false)) {
+            throw new AssertionError("QR Code: toque apenas em dispositivos móveis");
+        }
+        System.out.println("OK: mini player, TV em 16:9 sem corte, VOD, destino Android e QR Code");
     }
 
     private static void checkBounds(int[] actual, int... expected) {
