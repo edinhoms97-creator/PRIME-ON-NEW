@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.os.Bundle;
 import android.os.PatternMatcher;
 import android.os.SystemClock;
 import android.view.InputDevice;
@@ -27,6 +28,7 @@ import org.junit.runner.RunWith;
 
 import java.io.InputStream;
 import java.net.InetAddress;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -110,6 +112,7 @@ public final class PlaybackTest {
             panel.start(InetAddress.getLoopbackAddress(), 0);
             try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
                 scenario = app;
+                phase("login");
                 String ready = "!document.getElementById('splash') && !document.querySelector('.brand-logo')";
                 await("abertura e login sem logo", ready + " && document.querySelector('.login-users') && window.PrimeNative?.apiVersion() === 2");
                 app.onActivity(activity -> assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING,
@@ -135,11 +138,13 @@ public final class PlaybackTest {
                     app.onActivity(activity -> activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER)));
                 }
                 assertEquals("true", js(added));
+                phase("Hero e ficha");
                 js("document.querySelector('.hero-actions .btn-ghost').click()");
                 await("mesmo fundo nos detalhes", "document.querySelector('.detail-bg img')?.src.endsWith('/hist-1.jpg')");
                 js("document.querySelector('.detail-close').click()");
                 await("fundo ao voltar à Home", loaded + " && " + added);
                 assertEquals(8, panel.getRequestCount());
+                phase("MP4");
                 js("document.querySelector('.hero-actions .btn-primary').click()");
                 await("progresso do MP4", "document.documentElement.classList.contains('native-player')"
                         + " && Number(document.querySelector('.seek-input')?.value) > 0.3");
@@ -163,9 +168,11 @@ public final class PlaybackTest {
                 await("Voltar", "!document.querySelector('.player') && !window.primeMediaEvent");
                 app.onActivity(activity -> assertNull(find(activity.getWindow().getDecorView(), TextureView.class)));
                 int requests = panel.getRequestCount();
+                phase("reabrir");
                 app.recreate();
                 await("sessão, Watch List e IndexedDB após recriar a Activity", ready + " && " + loaded + " && " + added);
                 assertEquals(requests, panel.getRequestCount());
+                phase("guia");
                 js("document.querySelector('[data-nav=tv]').click()");
                 await("canal", "!!document.querySelector('.ch-card')");
                 js("document.querySelector('.ch-card').click()");
@@ -198,6 +205,7 @@ public final class PlaybackTest {
                     assertNull(find(activity.getWindow().getDecorView(), TextureView.class));
                     assertFalse(activity.getSharedPreferences("primeon", 0).getAll().toString().contains(password));
                 });
+                phase("reentrada");
                 logout();
                 app.recreate();
                 await("usuários após reabrir", ready + " && !!document.querySelector('.login-users')");
@@ -267,10 +275,20 @@ public final class PlaybackTest {
         await("logout", "document.querySelector('.login-btn') && window.PrimeNative.readSession() === ''");
     }
 
+    // Se o emulador interromper o ADB antes do relatório JUnit, identificar a
+    // última transição sem mandar captura, URL ou conteúdo do WebView ao log.
+    private static void phase(String name) {
+        Bundle message = new Bundle();
+        message.putString(Instrumentation.REPORT_KEY_STREAMRESULT, " [" + name + "]");
+        InstrumentationRegistry.getInstrumentation().sendStatus(2, message);
+    }
+
     private TextureView checkChannel(boolean preview, boolean fill) {
+        phase(preview ? "prévia" : fill ? "preencher" : "proporção original");
         long until = SystemClock.elapsedRealtime() + 8000;
         AtomicReference<TextureView> found = new AtomicReference<>();
         int[] bounds = new int[4];
+        int[] previous = null;
         int white = 0;
         while (SystemClock.elapsedRealtime() < until) {
             found.set(null);
@@ -294,7 +312,9 @@ public final class PlaybackTest {
                 bounds[3] = view.getHeight();
                 found.set(view);
             });
-            if (found.get() != null) {
+            // A janela e a textura são redimensionadas em frames diferentes.
+            // Não capturar a superfície enquanto a geometria ainda muda.
+            if (found.get() != null && Arrays.equals(previous, bounds)) {
                 if (!preview && !fill) return found.get();
                 // Captura da janela composta, não apenas do vídeo atrás da interface.
                 Bitmap shot = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
@@ -307,9 +327,10 @@ public final class PlaybackTest {
                 shot.recycle();
                 if (white == 4) return found.get();
             }
+            previous = found.get() == null ? null : bounds.clone();
             SystemClock.sleep(200);
         }
-        throw new AssertionError("TV: prévia=" + preview + ", preencher=" + fill + ", quadro=" + java.util.Arrays.toString(bounds)
+        throw new AssertionError("TV: prévia=" + preview + ", preencher=" + fill + ", quadro=" + Arrays.toString(bounds)
                 + ", cantos brancos=" + white);
     }
 

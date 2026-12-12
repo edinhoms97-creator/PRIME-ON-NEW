@@ -21,6 +21,11 @@ if [[ "${1:-}" == --build-only ]]; then exit 0; fi
 adb install -t -r app/build/outputs/apk/debug/app-debug.apk
 adb install -t -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w com.primeon.stream.debug.test/androidx.test.runner.AndroidJUnitRunner \
-  2>&1 | tee build/device.log
+  2>&1 | tee build/device.log || {
+    status=$?
+    # Distinguir uma perda do emulador durante a captura de uma asserção JUnit.
+    printf '\nADB: saída %s, estado: %s\n' "$status" "$(adb get-state 2>&1)" | tee -a build/device.log
+    exit "$status"
+  }
 # O ADB pode devolver zero mesmo se um teste falhar ou o processo encerrar.
 grep -Eq '^OK \([1-9][0-9]* tests?\)' build/device.log
