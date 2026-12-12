@@ -113,7 +113,7 @@ jobs:
           if [ -e build/device.log ]; then
             head -12 build/device.log | cut -c 1-260 | sed 's/^/::error::/'
           fi
-          if [ -e build/device-build.log ]; then tail -60 build/device-build.log | tac | head -10 | cut -c 1-260 | sed 's/^/::error::/'; fi
+          if [ -e build/device-build.log ]; then grep -i -A8 -B2 -E 'what went wrong|execution failed|error:|could not|exception|minSdkVersion' build/device-build.log | head -10 | cut -c 1-260 | sed 's/^/::error::/' || true; fi
 
   legacy:
     name: Keystore e instalação no Android 5.0
@@ -155,4 +155,4 @@ jobs:
         if: failure()
         run: |
           if [ -e build/legacy-device.log ]; then head -20 build/legacy-device.log | cut -c 1-260 | sed 's/^/::error::/'; fi
-          if [ -e build/legacy-build.log ]; then tail -60 build/legacy-build.log | tac | head -10 | cut -c 1-260 | sed 's/^/::error::/'; fi
+          if [ -e build/legacy-build.log ]; then grep -i -A8 -B2 -E 'what went wrong|execution failed|error:|could not|exception|minSdkVersion' build/legacy-build.log | head -10 | cut -c 1-260 | sed 's/^/::error::/' || true; fi
