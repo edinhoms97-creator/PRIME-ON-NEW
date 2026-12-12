@@ -24,6 +24,10 @@ if [[ "${1:-}" != --run-only ]]; then
 fi
 if [[ "${1:-}" == --build-only ]]; then exit 0; fi
 
+# O runner pode iniciar com a tela de bloqueio cobrindo a Activity. O teste
+# verifica quadros visíveis e, portanto, precisa da janela realmente em foco.
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
 adb install -t -r app/build/outputs/apk/debug/app-debug.apk
 adb install -t -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w com.primeon.stream.debug.test/androidx.test.runner.AndroidJUnitRunner \
