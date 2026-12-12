@@ -24,7 +24,7 @@ function logo(ch) {
 /** Guia e tela cheia compartilham o mesmo quadro, inclusive no WebView.
  * Não mover o <video> entre pais: isso reiniciaria alguns transportes. */
 export class ChannelGuide {
-  constructor(frame, spinner, { categoryId, select, expand, back, program }) {
+  constructor(frame, spinner, { select, expand, back, program }) {
     this.provider = getProvider();
     this.select = select;
     this.expand = expand;
@@ -32,7 +32,6 @@ export class ChannelGuide {
     this.program = program;
     const counts = countsFor('live');
     this.categories = store.catalog.live.categories.filter(c => counts.get(c.id));
-    this.category = Math.max(0, this.categories.findIndex(cat => cat.id === categoryId));
     this.generation = 0;
     this.brand = h('span', { class: 'guide-brand', role: 'link', tabindex: '0', title: 'Voltar', onClick: back }, 'PRIME ON');
     this.clock = h('time', { class: 'guide-clock' });
@@ -46,8 +45,10 @@ export class ChannelGuide {
     }, this.track);
     this.categoryLabel = h('div', {
       class: 'guide-category truncate', role: 'slider', tabindex: '0', 'aria-label': 'Categoria',
-      'aria-valuemin': '1', 'aria-valuemax': String(this.categories.length), title: 'Trocar categoria (← →)',
+      'aria-valuemin': '1', 'aria-valuemax': String(this.categories.length), 'aria-orientation': 'horizontal',
+      'aria-disabled': String(this.categories.length < 2), title: 'Pasta anterior ou próxima (← →)',
       onClick: e => {
+        this.focus(this.categoryLabel);
         const box = this.categoryLabel.getBoundingClientRect();
         this.shiftCategory(e.clientX < box.left + box.width / 2 ? -1 : 1);
       },
@@ -72,7 +73,7 @@ export class ChannelGuide {
         h('div', { class: 'guide-right' }, h('div', { class: 'guide-top' }, this.screen, this.card), this.schedule)));
     if (this.provider.kind !== 'demo') {
       this.summaries = visibleGuide(this.provider, (row, ch, entries) => {
-        if (ch === this.channel) return;
+        if (ch === this.highlighted && this.summary) return;
         const active = nowPlaying(entries);
         row.querySelector('.guide-summary').textContent = active?.title || entries[0]?.title || 'Sem programação';
       });
@@ -82,12 +83,14 @@ export class ChannelGuide {
     this.interval = setInterval(() => {
       if (document.hidden) return;
       this.updateClock();
+      if (this.channel !== this.highlighted) this.showProgram(nowPlaying(this.onAir));
       this.load();
     }, 60000);
     this.updateClock();
   }
 
   get preview() { return !!this.el.closest('.is-preview'); }
+  get highlighted() { return this.list[this.cursor]; }
 
   updateClock() {
     const now = new Date();
@@ -99,13 +102,31 @@ export class ChannelGuide {
     if (this.categories.length < 2) return;
     this.category = (this.category + step + this.categories.length) % this.categories.length;
     const list = listFor('live', this.categories[this.category].id);
-    if (list.length) this.select(list, 0, true);
+    if (list.length) this.browse(list, 0);
   }
 
-  setChannel(list, index) {
-    this.generation++;
-    this.index = index;
+  // O canal sintonizado pertence ao player. O cursor do guia pode estar
+  // em outro canal ou até em outra pasta sem interromper a transmissão.
+  setChannel(list, index, categoryId) {
+    this.category = Math.max(0, this.categories.findIndex(cat => cat.id === categoryId));
     this.channel = list[index];
+    this.onAir = [];
+    this.status.textContent = '';
+    this.card.querySelector('.guide-logo')?.remove();
+    this.card.prepend(logo(this.channel));
+    this.name.textContent = this.channel.name;
+    this.browse(list, index, true);
+    if (this.preview) this.focus(this.channels);
+  }
+
+  choose(index) {
+    // Tocar na linha que já está no ar expande sem reiniciar a mídia.
+    if (index !== this.cursor && this.list[index].id === this.channel.id) this.browse(this.list, index, true);
+    this.select(this.list, index, this.categories[this.category].id);
+  }
+
+  browse(list, index, immediate = false) {
+    this.cursor = index;
     if (this.list !== list) {
       this.list = list;
       this.categoryLabel.textContent = this.categories[this.category].name;
@@ -116,15 +137,17 @@ export class ChannelGuide {
       this.track.style.height = `${rowHeight * list.length}rem`;
       this.channels.scrollTop = 0;
     }
+    this.generation++;
+    clearTimeout(this.epgTimer);
     this.signature = '';
     this.schedule.scrollTop = 0;
-    this.status.textContent = '';
-    this.card.querySelector('.guide-logo')?.remove();
-    this.card.prepend(logo(this.channel));
-    this.name.textContent = this.channel.name;
+    const { epg } = this.highlighted;
+    const cached = this.highlighted === this.channel && this.onAir.length ? this.onAir : null;
+    this.paint(cached || (epg ? [epg] : []), true);
     this.follow();
-    this.paint(this.channel.epg ? [this.channel.epg] : [], true);
-    if (this.preview && document.activeElement !== this.categoryLabel) this.channels.focus({ preventScroll: true });
+    // A repetição das setas adia apenas a consulta do EPG, nunca a reprodução.
+    if (immediate) this.load();
+    else this.epgTimer = setTimeout(() => this.load(), 240);
   }
 
   // Só criar linhas próximas à área visível, mesmo ao abrir no meio de uma
@@ -132,7 +155,7 @@ export class ChannelGuide {
   follow() {
     if (!this.list || !this.preview) return;
     const height = this.track.getBoundingClientRect().height / this.list.length;
-    const top = this.index * height;
+    const top = this.cursor * height;
     const bottom = top + height - this.channels.clientHeight;
     if (top < this.channels.scrollTop) this.channels.scrollTop = top;
     else if (bottom > this.channels.scrollTop) this.channels.scrollTop = bottom;
@@ -159,31 +182,47 @@ export class ChannelGuide {
           class: 'guide-channel', id: `guide-${i}`, role: 'option', 'data-index': i,
           'aria-posinset': i + 1, 'aria-setsize': this.list.length,
           style: { top: `${i * rowHeight}rem`, height: `${rowHeight - .42}rem` },
-          onClick: () => i === this.index ? this.expand() : this.select(this.list, i),
+          onClick: () => this.choose(i),
         }, h('span', { class: 'guide-num' }, String(ch.num).padStart(3, '0')), logo(ch),
         h('div', { class: 'guide-info' }, h('b', { class: 'truncate' }, ch.name),
           h('span', { class: 'guide-summary truncate' }, ch.epg?.title || 'Sem programação')));
         this.track.appendChild(row);
         this.summaries?.observe(row, ch);
       }
-      row.setAttribute('aria-selected', String(i === this.index));
-      if (i === this.index) row.querySelector('.guide-summary').textContent = this.now.textContent;
+      row.setAttribute('aria-selected', String(ch.id === this.channel.id));
+      row.classList.toggle('is-cursor', i === this.cursor);
+      if (i === this.cursor && this.summary) row.querySelector('.guide-summary').textContent = this.summary;
     }
-    if (first <= this.index && this.index < end) this.channels.setAttribute('aria-activedescendant', `guide-${this.index}`);
+    if (first <= this.cursor && this.cursor < end) this.channels.setAttribute('aria-activedescendant', `guide-${this.cursor}`);
     else this.channels.removeAttribute('aria-activedescendant');
   }
 
   async load() {
+    clearTimeout(this.epgTimer);
     const turn = ++this.generation;
     const full = this.preview;
+    const ch = full ? this.highlighted : this.channel;
     const partial = rows => {
       if (this.generation !== turn || (this.rows.length > 1 && nowPlaying(this.rows))) return;
       this.paint([...rows, ...this.rows], true);
     };
-    const entries = await this.provider.epg(this.channel.id, full, partial).catch(() => []);
+    const entries = await this.provider.epg(ch.id, full, partial).catch(() => []);
+    // A ficha do canal no ar pode terminar de carregar depois que o foco já
+    // saiu dele. Atualizar só o quadro do vídeo, não o EPG do novo cursor.
+    if (this.channel === ch && this.highlighted !== ch && this.el.isConnected) {
+      this.onAir = guideWindow([...entries, ...this.onAir]);
+      this.showProgram(nowPlaying(this.onAir));
+      return;
+    }
     if (this.generation !== turn) return;
     // Um resumo vazio em tela cheia não deve apagar a tabela já obtida.
     this.paint(full && entries.length ? entries : [...entries, ...this.rows]);
+  }
+
+  showProgram(active, loading = false) {
+    this.program(active);
+    this.now.textContent = active?.title || (loading ? 'Consultando programação…' : 'Sem programação agora');
+    this.time.textContent = range(active, Date.now());
   }
 
   paint(entries, loading = false) {
@@ -191,17 +230,21 @@ export class ChannelGuide {
     const rows = guideWindow(entries, now);
     this.rows = rows;
     const active = nowPlaying(rows, now);
-    this.program(active);
-    this.now.textContent = active?.title || (loading ? 'Consultando programação…' : 'Sem programação agora');
-    this.time.textContent = range(active, now);
-    const summary = this.track.querySelector(`#guide-${this.index} .guide-summary`);
-    if (summary) summary.textContent = this.now.textContent;
+    const playing = this.highlighted.id === this.channel.id;
+    this.summary = active?.title || rows[0]?.title || (loading ? '' : 'Sem programação agora');
+    if (playing) {
+      this.onAir = rows;
+      this.showProgram(active, loading);
+    }
+    const summary = this.track.querySelector(`#guide-${this.cursor} .guide-summary`);
+    if (summary && this.summary) summary.textContent = this.summary;
     const signature = JSON.stringify([rows, active?.start, loading, calendar.format(now)]);
     if (this.signature === signature) return;
     this.signature = signature;
     const focus = this.schedule.contains(document.activeElement) ? document.activeElement.dataset.slot : null;
     const scroll = this.schedule.scrollTop;
     clear(this.schedule);
+    if (!playing) this.schedule.appendChild(h('h3', { class: 'guide-station truncate' }, `Programação · ${this.highlighted.name}`));
     let day = '';
     let future = false;
     for (const entry of rows) {
@@ -259,7 +302,7 @@ export class ChannelGuide {
     }
     if (key === 'ArrowUp' || key === 'ArrowDown') {
       if (category) return this.focus(up ? this.brand : this.channels);
-      if (active === this.brand) return this.focus(this.categoryLabel);
+      if (active === this.brand || (active === this.channels && up && this.cursor === 0)) return this.focus(this.categoryLabel);
       if (active === this.screen) return this.focus(up ? this.channels : this.firstProgram());
       if (schedule) {
         const rows = [...this.schedule.querySelectorAll('.guide-program')];
@@ -272,16 +315,19 @@ export class ChannelGuide {
     }
     if (up || key === 'ArrowDown' || key === 'ChannelDown') {
       const count = this.list.length;
-      if (count > 1) this.select(this.list, (this.index + (up ? -1 : 1) + count) % count, true);
+      if (active !== this.channels) this.focus(this.channels);
+      if (count > 1) this.browse(this.list, (this.cursor + (up ? -1 : 1) + count) % count);
     } else if (['Enter', ' ', 'MediaPlay', 'MediaPlayPause', 'f', 'F'].includes(key)) {
       if (active === this.brand) return this.back();
       if (category) return this.focus(this.channels);
-      this.expand();
+      if (active === this.screen || key === 'f' || key === 'F') return this.expand();
+      this.choose(this.cursor);
     }
   }
 
   destroy() {
     this.generation++;
+    clearTimeout(this.epgTimer);
     clearInterval(this.interval);
     this.resize.disconnect();
     this.summaries?.disconnect();

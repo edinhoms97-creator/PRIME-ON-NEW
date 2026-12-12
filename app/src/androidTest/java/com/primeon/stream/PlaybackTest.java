@@ -97,8 +97,10 @@ public final class PlaybackTest {
                     String art = AppClient.START.replace("index.html", "assets/img/");
                     String data = "[]";
                     if (action == null) data = "{\"user_info\":{\"auth\":1,\"status\":\"Active\"}}";
+                    if ("get_live_categories".equals(action)) data = "[{\"category_id\":5,\"category_name\":\"Esportes\"}]";
                     if ("get_live_streams".equals(action)) data = "[{\"stream_id\":8,\"name\":\"TV local\","
-                            + "\"stream_icon\":\"" + art + "logo-espn.png\"}]";
+                            + "\"stream_icon\":\"" + art + "logo-espn.png\"},"
+                            + "{\"stream_id\":9,\"name\":\"TV esportiva\",\"category_id\":5}]";
                     if ("get_simple_data_table".equals(action)) {
                         long now = System.currentTimeMillis() / 1000;
                         data = "{\"epg_listings\":[{\"title\":\"Jornal local\",\"start_timestamp\":" + (now - 1500)
@@ -153,6 +155,13 @@ public final class PlaybackTest {
                 phase("Hero e ficha");
                 js("document.querySelector('.hero-actions .btn-ghost').click()");
                 await("mesmo fundo nos detalhes", "document.querySelector('.detail-bg img')?.src.endsWith('/hist-1.jpg')");
+                await("capa 2:3 e opções separadas na ficha", "(() => {"
+                        + "const rect = s => document.querySelector(s).getBoundingClientRect();"
+                        + "const cover = rect('.detail-poster'), play = rect('.detail-actions .btn-primary'), "
+                        + "list = rect('.detail-actions .btn-ghost');"
+                        + "return Math.abs(cover.height - 1.5*cover.width) < 1 && cover.right < play.left"
+                        + " && play.right < list.left && play.y === list.y && play.height === list.height"
+                        + " && list.right < innerWidth && list.bottom <= innerHeight; })()");
                 js("document.querySelector('.detail-close').click()");
                 await("fundo ao voltar à Home", loaded + " && " + added);
                 assertEquals(8, panel.getRequestCount());
@@ -196,10 +205,22 @@ public final class PlaybackTest {
                         + " && !document.querySelector('.player button')";
                 await("prévia e EPG", guide + " && !!document.querySelector('.player-loading.hidden')");
                 TextureView preview = checkChannel(true, false);
-                app.onActivity(activity -> {
-                    activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER));
-                    activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER));
-                });
+                // O segundo canal tem EPG, mas não tem sinal no painel de teste.
+                // Percorrer a lista e as pastas não pode liberar a transmissão local.
+                press(KeyEvent.KEYCODE_DPAD_DOWN);
+                await("ler outro EPG sem sintonizar", guide
+                        + " && document.querySelector('.guide-station')?.textContent.includes('TV esportiva')"
+                        + " && document.querySelector('.guide-name')?.textContent === 'TV local'");
+                press(KeyEvent.KEYCODE_DPAD_LEFT);
+                await("foco na pasta", "document.activeElement === document.querySelector('.guide-category')");
+                press(KeyEvent.KEYCODE_DPAD_RIGHT);
+                await("pasta seguinte", "document.activeElement.textContent === 'Esportes' && " + guide);
+                press(KeyEvent.KEYCODE_DPAD_LEFT);
+                await("pasta anterior", "document.activeElement.textContent === 'TODOS OS CANAIS'");
+                press(KeyEvent.KEYCODE_DPAD_DOWN);
+                await("voltar à lista", "document.activeElement === document.querySelector('.guide-channels')"
+                        + " && document.querySelector('.guide-channel.is-cursor b')?.textContent === 'TV local'");
+                press(KeyEvent.KEYCODE_DPAD_CENTER);
                 await("player em tela cheia", "!!document.querySelector('.player-hud')");
                 assertSame(preview, checkChannel(false, true));
                 // O aspecto original volta ao quadro 4:3 do filme, sem recriar o vídeo.
@@ -236,6 +257,13 @@ public final class PlaybackTest {
                 await("lista vazia", "!!document.querySelector('.users-empty') && window.PrimeNative.readUsers() === ''");
             }
         }
+    }
+
+    private void press(int code) {
+        scenario.onActivity(activity -> {
+            activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+            activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+        });
     }
 
     private void checkQuickAccess() throws Exception {

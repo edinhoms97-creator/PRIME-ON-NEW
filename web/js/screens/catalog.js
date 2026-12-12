@@ -14,8 +14,23 @@ export function renderCatalog(route, kind) {
   const categories = store.catalog[kind].categories;
   let activeCat = categories.some(c => c.id === route.arg) ? route.arg : 'all';
   const main = h('div', { class: 'catalog-main' });
+  // O ponto de retorno pertence à entrada da grade, não à conta nem à aba.
+  const saved = !live && router.previous?.name === 'detalhe' && router.previous.arg === kind
+    && history.state?.catalog?.category === activeCat ? history.state.catalog : null;
 
-  function paintGrid() {
+  const sidebar = renderSidebar({
+    kind, activeId: activeCat, parentheses: !live, initialFilter: saved?.filter,
+    onSelect: id => {
+      activeCat = id;
+      route.arg = id;
+      history.replaceState(null, '', `#/${route.name}/${id}`);
+      paintGrid();
+    },
+  });
+  const body = h('div', { class: 'shell-body shell-body--split' }, sidebar, main);
+  const el = buildScreen({ active: route.name, body });
+
+  function paintGrid(position) {
     disposeGrids(main);
     main.innerHTML = '';
     main.scrollTop = 0;
@@ -34,28 +49,39 @@ export function renderCatalog(route, kind) {
         activeCat === 'watchlist' || activeCat === 'fav' ? 'Use o ícone + nos cards para montar sua lista.' : 'Escolha outra categoria ou atualize a playlist no perfil.'));
       return;
     }
-    main.appendChild(mediaGrid(kind, items, item => {
-      if (live) playChannel(item, items, activeCat);
-      else router.go(`detalhe/${kind}/${item.id}`);
-    }));
+    // Se o item saiu da Watch List na ficha, ficar no vizinho mais próximo.
+    let index = position ? items.findIndex(item => item.id === position.id) : 0;
+    if (index < 0) index = Math.min(position.index, items.length - 1);
+    const grid = mediaGrid(kind, items, item => {
+      if (live) return playChannel(item, items, activeCat);
+      history.replaceState({ catalog: {
+        category: activeCat, id: item.id, index: items.indexOf(item), count: grid.childElementCount,
+        top: main.scrollTop, side: sidebar.scrollTop, filter: sidebar.querySelector('input').value,
+        nav: el.querySelector('.nav').scrollLeft,
+      } }, '');
+      router.go(`detalhe/${kind}/${item.id}`);
+    }, Math.max(position?.count || 0, index + 1));
+    main.appendChild(grid);
+    return grid.children[index];
   }
 
-  const sidebar = renderSidebar({
-    kind, activeId: activeCat, parentheses: !live,
-    onSelect: id => {
-      activeCat = id;
-      route.arg = id;
-      history.replaceState(null, '', `#/${route.name}/${id}`);
-      paintGrid();
-    },
-  });
-  paintGrid();
-  const body = h('div', { class: 'shell-body shell-body--split' }, sidebar, main);
-  const el = buildScreen({ active: route.name, body });
+  const target = paintGrid(saved);
   attachScrollHeader(el);
   el.__destroy = keepCountsFresh({
     el: sidebar, kind, getActive: () => activeCat, repaint: paintGrid, parentheses: !live,
   });
-  requestAnimationFrame(() => main.querySelector('.grid button')?.focus({ preventScroll: true }));
+  requestAnimationFrame(() => {
+    if (!el.isConnected) return;
+    if (!saved) return main.querySelector('.grid button')?.focus({ preventScroll: true });
+    sidebar.scrollTop = saved.side;
+    main.scrollTop = saved.top;
+    el.querySelector('.nav').scrollLeft = saved.nav;
+    // A janela ou a ordem da playlist pode ter mudado enquanto a ficha estava aberta.
+    const card = target?.getBoundingClientRect();
+    const area = main.getBoundingClientRect();
+    if (card && (card.bottom <= area.top || card.top >= area.bottom)) target.scrollIntoView({ block: 'nearest' });
+    const focus = target || sidebar.querySelector('.is-active') || sidebar.querySelector('input');
+    focus?.focus({ preventScroll: true });
+  });
   return el;
 }

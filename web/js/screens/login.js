@@ -96,7 +96,7 @@ export function renderLogin(initialError = '') {
     form,
     h('div', { class: 'login-foot' },
       demo,
-      h('span', { class: 'login-link', style: { textDecoration: 'none', cursor: 'default' } }, 'v1.1.8')),
+      h('span', { class: 'login-link', style: { textDecoration: 'none', cursor: 'default' } }, 'v1.1.9')),
     h('p', { class: 'login-note' }, 'Prefira HTTPS. Seus acessos ficam salvos neste aparelho. Para removê-los, abra Usuários.'),
     quickAccess());
 

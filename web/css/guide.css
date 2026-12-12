@@ -10,7 +10,7 @@
   --guide-gap:1.35rem;--guide-x:var(--shell-x);--guide-list:36%;
   font-variant-numeric:tabular-nums;
 }
-.guide-head{display:flex;gap:1rem;align-items:center;flex:none;height:13vh;height:min(var(--header-h),13vh);padding:0 var(--guide-x)}
+.guide-head{display:flex;gap:1rem;align-items:center;flex:none;height:13vh;max-height:var(--header-h);padding:0 var(--guide-x)}
 .guide-brand{font-family:var(--f-brand);font-size:2.25rem;line-height:1;letter-spacing:.055em;cursor:pointer}
 .guide-live{display:flex;align-items:center;gap:.52rem;padding-left:1rem;border-left:1px solid var(--line-3);font-size:.9rem;letter-spacing:.2em}
 .guide-live .pulse{background:#fff;border-radius:50%;height:.38rem;width:.38rem}
@@ -18,13 +18,23 @@
 .guide-date{color:var(--txt-2);font-size:.94rem}
 .guide-body{
   flex:1;min-height:0;display:grid;grid-template-columns:var(--guide-list) minmax(0,1fr);gap:var(--guide-gap);
-  padding:0 var(--guide-x) 3vh;padding:0 var(--guide-x) min(1.5rem,3vh);
+  padding:0 var(--guide-x) 3vh;padding-bottom:min(1.5rem,3vh);
 }
-.guide-left,.guide-right{display:flex;flex-direction:column;min-width:0;min-height:0;gap:.85rem}
+.guide-left,.guide-right{display:flex;flex-direction:column;min-width:0;min-height:0}
+.guide-category,.guide-top{margin-bottom:.85rem}
 .guide-category{
   flex:none;background:var(--elev);padding:.87rem 1rem;border:1px solid var(--line);border-radius:.55rem;
   font-size:1.02rem;font-weight:700;text-transform:uppercase;text-align:center;letter-spacing:.13em;cursor:pointer;
 }
+/* As duas metades do seletor usam a mesma direção por toque e pelo controle. */
+.guide-category[aria-disabled=false]{position:relative;padding-left:2rem;padding-right:2rem}
+.guide-category[aria-disabled=false]::before,.guide-category[aria-disabled=false]::after{
+  content:'';position:absolute;top:50%;width:.55rem;height:.55rem;
+  border-top:2px solid currentColor;border-right:2px solid currentColor;
+}
+.guide-category::before{left:.9rem;transform:translateY(-50%) rotate(-135deg)}
+.guide-category::after{right:.9rem;transform:translateY(-50%) rotate(45deg)}
+.guide-category:focus{border-color:var(--focus);box-shadow:inset 0 0 0 1px var(--focus)}
 .guide-channels,.guide-epg{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
 .guide-track{position:relative;margin-right:.4rem}
 .guide-channel{
@@ -34,7 +44,8 @@
 }
 .guide-channel:hover{border-color:var(--line-3)}
 .guide-channel[aria-selected=true]{border-color:#aaa;background:linear-gradient(#343434,#161616)}
-.guide-channels:focus .guide-channel[aria-selected=true]{border-color:#fff;box-shadow:inset 0 0 0 1px #fff}
+.guide-channel.is-cursor{border-color:#aaa}
+.guide-channels:focus .guide-channel.is-cursor{border-color:var(--focus);box-shadow:inset 0 0 0 1px var(--focus)}
 .guide-num{font-size:1.03rem;font-weight:600;text-align:center;color:var(--txt-2)}
 .guide-logo{position:relative;height:2.4rem;width:100%;display:grid;place-items:center;min-width:0}
 .guide-logo img{position:absolute;object-fit:contain;width:100%;height:100%}
@@ -63,6 +74,7 @@
 .guide-now{color:var(--txt-2);font-size:.94rem;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 .guide-range{color:#949494;font-size:.91rem;flex:none}
 .guide-epg{padding:0 .5rem 0 0}
+.guide-station{font-size:.95rem;font-weight:600;margin-bottom:.4rem}
 .guide-day{font-size:.72rem;font-weight:700;letter-spacing:.16em;color:#999;text-transform:uppercase}
 .guide-program+.guide-day{margin-top:1.15rem}
 .guide-program{padding:.7rem .15rem;border-bottom:1px solid var(--line)}
@@ -75,7 +87,7 @@
 .guide-desc{font-size:.92rem;color:#a4a4a4;margin-top:.28rem;line-height:1.48;overflow-wrap:anywhere}
 .guide-program:not(:focus) .guide-desc{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .guide-note{padding:.9rem .15rem;color:var(--txt-3);font-size:.875rem}
-.guide-brand:focus-visible,.guide-category:focus-visible,.is-preview .guide-screen:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.guide-brand:focus,.is-preview .guide-screen:focus{outline:2px solid #fff;outline-offset:2px}
 .is-preview .signal-clock{bottom:.8rem;right:.8rem;font-size:.58rem}
 .is-preview .signal-inner{gap:.4rem}
 .is-preview .signal-name{font-size:1.35rem}
@@ -100,7 +112,7 @@
   .guide{--guide-x:1.6rem}
   .guide-brand{font-size:1.9rem}
   .guide-category{padding:.58rem .5rem;font-size:.9rem}
-  .guide-left,.guide-right{gap:.65rem}
+  .guide-category,.guide-top{margin-bottom:.65rem}
   .guide-program{padding-block:.55rem}
   .is-preview .signal-clock{display:none}
 }

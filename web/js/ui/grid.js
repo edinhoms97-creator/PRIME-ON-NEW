@@ -52,7 +52,7 @@ export function visibleGuide(provider, render) {
 }
 
 /** Monta lotes, em vez de criar dezenas de milhares de botões durante a abertura. */
-export function mediaGrid(kind, items, onOpen) {
+export function mediaGrid(kind, items, onOpen, initialCount = 0) {
   const live = kind === 'live';
   const grid = h('div', { class: `grid ${live ? 'grid-channels' : 'grid-posters'}` });
   const provider = getProvider();
@@ -61,9 +61,9 @@ export function mediaGrid(kind, items, onOpen) {
   const observer = new IntersectionObserver(entries => {
     if (grid.isConnected && entries.some(e => e.isIntersecting)) appendPage();
   });
-  function appendPage() {
+  function appendPage(count = 60) {
     observer.disconnect();
-    const end = Math.min(index + 60, items.length);
+    const end = Math.min(index + count, items.length);
     for (; index < end; index++) {
       const item = items[index];
       const card = live ? channelCard(item, { onOpen }) : posterCard(item, { kind, onOpen });
@@ -75,7 +75,8 @@ export function mediaGrid(kind, items, onOpen) {
       observer.observe(grid.lastElementChild);
     }
   }
-  appendPage();
+  // Ao voltar de uma ficha, o card pode estar além do primeiro lote.
+  appendPage(Math.max(60, initialCount));
   grid.__destroy = () => { observer.disconnect(); guide?.disconnect(); };
   return grid;
 }

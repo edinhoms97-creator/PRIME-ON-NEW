@@ -6,7 +6,7 @@ import { store } from '../core/store.js';
  * Sidebar de categorias (TV, Filmes, Séries) com busca e contadores.
  * O contador de WATCH LIST é dinâmico (muda a cada favorito).
  */
-export function renderSidebar({ kind, activeId, onSelect, placeholder = 'Pesquisa em categorias', parentheses = false }) {
+export function renderSidebar({ kind, activeId, onSelect, placeholder = 'Pesquisa em categorias', parentheses = false, initialFilter }) {
   const cats = store.catalog?.[kind]?.categories || [];
   const list = h('div', { class: 'side-list' });
 
@@ -34,10 +34,10 @@ export function renderSidebar({ kind, activeId, onSelect, placeholder = 'Pesquis
       }, h('span', { class: 'truncate' }, c.name), h('b', { class: 'side-count' }, count)));
     }
   };
-  render();
+  render(initialFilter);
 
   const input = h('input', {
-    type: 'search', placeholder, focusable: true,
+    type: 'search', placeholder, focusable: true, value: initialFilter,
     onInput: debounce((e) => render(e.target.value), 90),
   });
 

@@ -6,7 +6,7 @@ import { clear, h } from '../core/dom.js';
 const lastImage = new WeakMap();
 const EXTERNAL = 1, LIST = 2, DETAIL = 3;
 
-function landscape(src, signal) {
+export function landscape(src, signal) {
   if (!src || signal.aborted) return;
   return new Promise(resolve => {
     const image = h('img', { alt: '', decoding: 'async', referrerpolicy: 'no-referrer' });
@@ -21,7 +21,11 @@ function landscape(src, signal) {
     }
     // Alguns painéis repetem a mesma URL em vários campos. Verificar a
     // imagem de verdade antes de exibi-la, incluindo fundos 4:3 da ficha.
-    image.onload = () => finish(image.naturalHeight >= 80 && image.naturalWidth > image.naturalHeight);
+    image.onload = () => {
+      if (image.naturalHeight < 80 || image.naturalWidth <= image.naturalHeight) return cancel();
+      if (image.decode) image.decode().then(() => finish(true), cancel);
+      else finish(true);
+    };
     image.onerror = cancel;
     signal.addEventListener('abort', cancel);
     image.src = src;
@@ -36,9 +40,24 @@ function sources(detail, summary, movie) {
   return [...new Set(urls.filter(Boolean))];
 }
 
-// As duas telas recebem a mesma promessa de get_vod_info usada pelos textos
-// e pelo player. A rede de imagens nunca segura a renderização dos botões.
-export async function showBackdrop(host, provider, summary, details, signal) {
+// Só a arte de fato exibida pode ser reutilizada na ficha. Uma sondagem de
+// outro filme em segundo plano não deve tirar a imagem atual da tela ou do cache.
+export function mountBackdrop(host, provider, item, image, rank) {
+  if (host.firstChild !== image) clear(host).appendChild(image);
+  if (item.kind === 'vod' && provider.kind === 'xtream') {
+    lastImage.set(provider.catalog, { id: item.id, rank, image, time: Date.now() });
+  }
+}
+
+export function showBackdrop(host, provider, summary, details, signal) {
+  signal.addEventListener('abort', () => clear(host), { once: true });
+  return findBackdrop(provider, summary, details, signal,
+    (image, rank) => mountBackdrop(host, provider, summary, image, rank));
+}
+
+// A ficha e o Hero compartilham a busca, mas o Hero só cria o destaque
+// quando já existe uma imagem horizontal pronta para exibição.
+export async function findBackdrop(provider, summary, details, signal, ready) {
   const movie = summary.kind === 'vod' && provider.kind === 'xtream';
   const catalog = provider.catalog;
   const probes = new Map();
@@ -46,26 +65,25 @@ export async function showBackdrop(host, provider, summary, details, signal) {
     if (!probes.has(src)) probes.set(src, landscape(src, signal));
     return probes.get(src);
   };
-  let priority = 0;
+  let priority = 0, bestImage;
   const cached = movie && lastImage.get(catalog);
   if (cached?.id === summary.id && fresh(cached.time, 30 * 60000)) {
-    priority = cached.rank;
     probes.set(cached.image.src, cached.image);
-    host.appendChild(cached.image);
+    display(cached.image, cached.rank);
   }
 
   function display(image, rank) {
     if (!image || signal.aborted || rank < priority) return;
     priority = rank;
-    if (host.firstChild !== image) clear(host).appendChild(image);
-    if (movie) lastImage.set(catalog, { id: summary.id, rank, image, time: Date.now() });
+    bestImage = image;
+    ready(image, rank);
   }
 
   // No máximo duas sondagens de cada vez. Uma URL quebrada ou lenta não
   // bloqueia a seguinte, mas a ordem da ficha prevalece sobre a da rede.
   async function panel(detail, rank) {
     const urls = sources(detail, summary, movie);
-    if (host.firstChild && host.firstChild.src === urls[0]) return display(host.firstChild, rank);
+    if (bestImage && bestImage.src === urls[0]) return display(bestImage, rank);
     let next = 0, best = urls.length;
     async function probe() {
       while (!signal.aborted && priority <= rank && next < best) {
@@ -80,11 +98,16 @@ export async function showBackdrop(host, provider, summary, details, signal) {
     await Promise.all([probe(), probe()]);
   }
 
-  let film = summary, lookup;
-  async function external() {
-    if (!movie || signal.aborted || priority > EXTERNAL || lookup === film) return;
-    const entry = film;
-    lookup = entry;
+  let film = summary, lookup, pending;
+  function external() {
+    if (!movie || signal.aborted || priority > EXTERNAL) return;
+    if (lookup !== film) {
+      lookup = film;
+      pending = fetchArt(film);
+    }
+    return pending;
+  }
+  async function fetchArt(entry) {
     const src = await provider.wallpaper(entry, signal).catch(() => '');
     if (!src || signal.aborted || priority > EXTERNAL || entry !== film) return;
     const image = await load(src);
@@ -95,16 +118,21 @@ export async function showBackdrop(host, provider, summary, details, signal) {
   // conexão lenta, mas nunca impedir que o fundo da ficha a substitua.
   const provisional = details && setTimeout(() => panel(null, LIST), 350);
   const deadline = movie && setTimeout(external, 2200);
-  signal.addEventListener('abort', () => {
+  const stop = () => {
     clearTimeout(provisional);
     clearTimeout(deadline);
-    clear(host);
-  }, { once: true });
-  const detail = await details?.catch(() => null);
-  clearTimeout(provisional);
-  if (signal.aborted) return;
-  if (detail) film = { ...summary, ...detail, listTitle: summary.title };
-  await panel(detail, detail ? DETAIL : LIST);
-  clearTimeout(deadline);
-  await external();
+  };
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    const detail = await details?.catch(() => null);
+    clearTimeout(provisional);
+    if (signal.aborted) return;
+    if (detail) film = { ...summary, ...detail, listTitle: summary.title };
+    await panel(detail, detail ? DETAIL : LIST);
+    clearTimeout(deadline);
+    await external();
+  } finally {
+    stop();
+    signal.removeEventListener('abort', stop);
+  }
 }

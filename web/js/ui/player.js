@@ -28,6 +28,7 @@ class Player {
     this.live = opts.kind === 'live';
     this.preview = this.live;
     this.list = opts.list || [];
+    this.categoryId = opts.categoryId;
     this.channelOptions = opts.channelOptions;
     this.index = this.list.findIndex(c => c.id === opts.item.id);
     this.previousFocus = document.activeElement;
@@ -44,7 +45,7 @@ class Player {
     this.select(opts);
   }
 
-  render({ demo, categoryId }) {
+  render({ demo }) {
     this.root = h('div', { class: 'player', role: 'dialog', 'aria-modal': 'true', tabindex: '-1' });
     this.frame = h('div', { class: 'player-frame' });
     this.title = h('div', { class: 'player-title truncate' });
@@ -108,11 +109,12 @@ class Player {
     this.controls = [this.hud, this.zapList, this.notice, this.errBox];
     if (this.live) {
       this.guide = new ChannelGuide(this.frame, this.spinner, {
-        categoryId,
-        select: (list, index, delayed) => {
+        select: (list, index, categoryId) => {
           this.list = list;
           this.index = index;
-          this.select(this.channelOptions(list[index]), delayed);
+          this.categoryId = categoryId;
+          if (list[index].id === this.opts.item.id) return this.expand();
+          this.select(this.channelOptions(list[index]));
         },
         expand: () => this.expand(), back: () => this.close(),
         program: entry => { this.subtitle.textContent = entry?.title ? `Agora: ${entry.title}` : 'Programação ao vivo'; },
@@ -136,7 +138,8 @@ class Player {
     document.addEventListener('fullscreenchange', this.onFullscreen);
   }
 
-  select(opts, delayed = false) {
+  select(opts) {
+    if (this.closed || document.hidden) return this.close();
     this.opts = opts;
     this.saved = false;
     this.current = opts.startAt || 0;
@@ -145,31 +148,14 @@ class Player {
     this.root.setAttribute('aria-label', `${this.preview ? 'Guia' : 'Reprodutor'} — ${opts.title}`);
     this.title.textContent = opts.title;
     this.subtitle.textContent = opts.subtitle || '';
-    if (this.live) {
-      this.channelButton.classList.toggle('hidden', this.list.length < 2);
-      this.nextButton.classList.toggle('hidden', this.list.length < 2);
-      this.guide.setChannel(this.list, this.index);
-    }
-    clearTimeout(this.channelTimer);
-    const launch = () => {
-      this.channelTimer = null;
-      if (this.closed || document.hidden) return this.close();
-      this.guide?.load();
-      this.start();
-    };
-    if (delayed) {
-      // Não abrir uma conexão para cada linha ao segurar a seta no controle.
-      this.release();
-      this.failed = this.playing = false;
-      this.errBox.classList.add('hidden');
-      this.hud.classList.remove('hidden');
-      this.waiting(true);
-      this.channelTimer = setTimeout(launch, 260);
-    } else launch();
+    if (this.live) this.guide.setChannel(this.list, this.index, this.categoryId);
+    this.start();
   }
 
   expand() {
     if (!this.preview || this.closed) return;
+    this.channelButton.classList.toggle('hidden', this.list.length < 2);
+    this.nextButton.classList.toggle('hidden', this.list.length < 2);
     this.preview = false;
     this.root.classList.remove('is-preview');
     this.root.setAttribute('aria-label', `Reprodutor — ${this.opts.title}`);
@@ -198,7 +184,7 @@ class Player {
     this.guide.focus(this.guide.channels);
     this.guide.updateClock();
     this.media?.sync?.();
-    if (!this.channelTimer) this.guide.load();
+    this.guide.load();
     if (this.media && !this.playing) this.toggle();
   }
 
@@ -297,7 +283,6 @@ class Player {
   }
 
   toggle() {
-    if (this.channelTimer) return;
     if (this.failed) return this.start();
     if (this.ended) this.seekTo(0);
     this.setPlaying(!this.playing);
@@ -421,7 +406,10 @@ class Player {
     e.preventDefault();
     if (k === 'MediaStop') return this.close();
     if (['Escape', 'Backspace', 'GoBack', 'BrowserBack'].includes(k)) return this.back();
-    if (this.preview) return this.guide.key(k, e.shiftKey);
+    if (this.preview) {
+      if (e.repeat && (k === 'Enter' || k === ' ')) return;
+      return this.guide.key(k, e.shiftKey);
+    }
     this.wake();
     const active = document.activeElement;
     if (k === 'Tab' || k === 'ContextMenu') return this.moveFocus(e.shiftKey ? -1 : 1);
@@ -464,7 +452,6 @@ class Player {
     clearTimeout(this.idleTimer);
     clearTimeout(this.zapTimer);
     clearTimeout(this.noticeTimer);
-    clearTimeout(this.channelTimer);
     this.guide?.destroy();
     if (this.live && this.cover) globalThis.PrimeNative?.setLiveFill?.(false);
     document.removeEventListener('keydown', this.onKey, true);

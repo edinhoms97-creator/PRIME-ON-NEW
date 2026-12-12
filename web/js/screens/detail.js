@@ -25,7 +25,7 @@ export function renderDetail({ arg: kind, arg2: id }) {
   };
   const el = h('div', { class: 'screen screen--detail' },
     h('div', { class: 'atmosphere' }),
-    h('div', { class: 'detail' }, scroll,
+    h('div', { class: 'detail', onKeydown: navigate }, scroll,
       h('button', { class: 'btn btn-ghost btn-sm detail-close', focusable: true, onClick: back },
         h('span', { html: icon('back') }), 'Voltar')));
 
@@ -35,8 +35,45 @@ export function renderDetail({ arg: kind, arg2: id }) {
     if (provider.kind !== 'demo') enrich();
     else showArt();
   }
-  requestAnimationFrame(() => el.querySelector('.detail-actions .btn')?.focus({ preventScroll: true }));
+  requestAnimationFrame(() => {
+    if (el.isConnected) focus(el.querySelector('.detail-actions .btn') || el.querySelector('.detail-close'));
+  });
   return el;
+
+  function focus(button) {
+    if (!button) return;
+    button.focus({ preventScroll: true });
+    // A ficha pode crescer depois de receber uma sinopse longa do painel.
+    if (scroll.contains(button)) button.scrollIntoView({ block: 'nearest' });
+  }
+
+  // A largura dos episódios não deve fazer o controle pular as temporadas.
+  // As setas percorrem as abas; só OK ou toque muda a temporada.
+  function navigate(event) {
+    const { key, target } = event;
+    if (!key.startsWith('Arrow')) return;
+    const active = scroll.querySelector('.season-tabs .is-active');
+    let next;
+    if (target.matches('.detail-close') && key === 'ArrowDown') next = scroll.querySelector('.detail-actions .btn');
+    else if (target.closest('.detail-actions')) {
+      if (key === 'ArrowUp') {
+        scroll.scrollTop = 0;
+        next = el.querySelector('.detail-close');
+      }
+      if (key === 'ArrowDown') next = active;
+    } else if (target.matches('.chip')) {
+      if (key === 'ArrowLeft') next = target.previousElementSibling || target;
+      if (key === 'ArrowRight') next = target.nextElementSibling || target;
+      if (key === 'ArrowUp') next = scroll.querySelector('.detail-actions .btn');
+      if (key === 'ArrowDown') next = scroll.querySelector('.ep') || target;
+    } else if (target.matches('.ep')) {
+      if (key === 'ArrowUp') next = target.previousElementSibling || active;
+      if (key === 'ArrowDown') next = target.nextElementSibling || target;
+    }
+    if (!next) return;
+    event.preventDefault();
+    focus(next);
+  }
 
   function showArt(details) {
     if (!backdrop) return;
@@ -68,13 +105,16 @@ export function renderDetail({ arg: kind, arg2: id }) {
   function paint(data) {
     const focused = [...scroll.querySelectorAll('.detail-actions button')].indexOf(document.activeElement);
     clear(scroll);
-    scroll.appendChild(titleHero(kind, data, el, backdrop));
+    // Se a ficha trouxer uma capa quebrada, ainda temos a da listagem.
+    const posters = [data.poster, ...(data.otherImages || []), item.poster, ...(item.otherImages || [])];
+    const scenes = [data.backdrop, ...(data.altBackdrops || []), item.backdrop, ...(item.altBackdrops || [])];
+    scroll.appendChild(titleHero(kind, data, el, backdrop, posters, scenes));
     if (kind === 'series') {
-      if (data.episodes?.length) scroll.appendChild(episodesBlock(data, el));
+      if (data.episodes?.length) scroll.appendChild(episodesBlock(data, el, [...scenes, ...posters]));
     } else {
       scroll.appendChild(techBlock(data));
     }
-    if (focused >= 0) scroll.querySelectorAll('.detail-actions button')[focused]?.focus({ preventScroll: true });
+    if (focused >= 0) focus(scroll.querySelectorAll('.detail-actions button')[focused]);
   }
 }
 
@@ -95,11 +135,12 @@ function watchButton(key) {
   return button;
 }
 
-function titleHero(kind, item, screen, backdrop) {
+function titleHero(kind, item, screen, backdrop, posters, scenes) {
   const seasons = item.seasons?.length;
   return h('div', { class: 'detail-hero' },
-    backdrop || h('div', { class: 'detail-bg' }, artwork([item.backdrop, item.poster, './assets/img/hero.jpg'], '', true)),
-    h('div', { class: 'detail-poster' }, artwork([item.poster, item.backdrop], item.title, true)),
+    backdrop || h('div', { class: 'detail-bg' }, artwork([...scenes, ...posters, './assets/img/hero.jpg'], '', true)),
+    h('div', { class: 'detail-poster' }, artwork([...posters, ...scenes], item.title, true),
+      h('span', { class: 'missing-art', html: icon('film') })),
     h('div', { class: 'detail-info' },
       h('div', { class: 'badge badge-outline', style: { marginBottom: '.4rem' } }, kind === 'series' ? 'SÉRIE' : 'FILME'),
       h('h1', { class: 'detail-title' }, item.title),
@@ -129,7 +170,7 @@ function techBlock(item) {
       h('span', {}, name), h('span', {}, value)))));
 }
 
-function episodesBlock(item, screen) {
+function episodesBlock(item, screen, alternatives) {
   const last = store.history.find(entry => entry.key === keyOf('series', item));
   const current = item.episodes.find(ep => KEYS.episode(ep) === last?.progressKey)?.season ?? item.seasons[0];
   const list = h('div', { class: 'ep-list' });
@@ -138,7 +179,11 @@ function episodesBlock(item, screen) {
   }, `Temporada ${season}`)));
 
   function paintSeason(season) {
-    [...tabs.children].forEach((tab, i) => tab.classList.toggle('is-active', item.seasons[i] === season));
+    [...tabs.children].forEach((tab, i) => {
+      const active = item.seasons[i] === season;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-pressed', String(active));
+    });
     clear(list);
     const eps = item.episodes.filter(e => e.season === season);
     if (!eps.length) list.appendChild(h('p', { class: 'detail-note' }, 'Sem episódios nesta temporada.'));
@@ -147,10 +192,10 @@ function episodesBlock(item, screen) {
       list.appendChild(h('button', {
         class: 'ep', focusable: true, onClick: () => playTitle('series', item, screen, ep),
       },
-        h('div', { class: 'ep-thumb' }, artwork([ep.still, item.backdrop, item.poster]),
+        h('div', { class: 'ep-thumb' }, artwork([ep.still, ...alternatives]),
           h('span', { class: 'ep-num' }, `T${ep.season} • E${ep.ep}`)),
         h('div', { class: 'ep-main' },
-          h('div', { class: 'ep-title' }, ep.title, h('span', { class: 'badge', 'data-progress': key })),
+          h('div', { class: 'ep-title' }, h('span', {}, ep.title), h('span', { class: 'badge', 'data-progress': key })),
           h('div', { class: 'ep-desc' }, ep.plot)),
         h('div', { class: 'ep-dur' }, ep.duration)));
     }
