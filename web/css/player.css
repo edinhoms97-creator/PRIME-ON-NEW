@@ -104,9 +104,11 @@
   position:relative;justify-content:center;padding-top:max(1rem,env(safe-area-inset-top));
   background:radial-gradient(ellipse 39% 100% at 50% 0,rgba(0,0,0,.9) 10%,rgba(0,0,0,.64) 52%,transparent);
 }
-.player.is-live .player-info{align-items:center;max-width:34vw;gap:.06rem;text-align:center;text-shadow:0 1px .25rem #000}
+/* O gradiente já dá contraste; não filtrar a camada de vídeo em tempo real. */
+.player.is-live .badge-live{backdrop-filter:none}
+.player.is-live .player-info{align-items:center;max-width:34vw;gap:.06rem;text-align:center}
 .player.is-live .player-title,.player.is-live .player-sub{max-width:100%}
-.player.is-live .player-top-actions{position:absolute;right:max(23vw,env(safe-area-inset-right));filter:drop-shadow(0 1px .18rem #000)}
+.player.is-live .player-top-actions{position:absolute;right:max(23vw,env(safe-area-inset-right))}
 .player.is-live .player-notice{top:32%}
 .player.is-live .player-bottom{
   padding-bottom:max(min(.95rem,2vh),env(safe-area-inset-bottom));

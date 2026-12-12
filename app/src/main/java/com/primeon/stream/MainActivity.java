@@ -7,6 +7,7 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Display;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -100,9 +101,17 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT < 28) return;
         WindowManager.LayoutParams params = getWindow().getAttributes();
         int mode = originalCutout;
-        if (liveFill && fullscreen) mode = Build.VERSION.SDK_INT >= 30
-                ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        if (liveFill && fullscreen) {
+            // Não renegociar a janela no meio da expansão em telas sem recorte
+            // (TV Box, stick, monitor). No Android 9 ainda não há Display.getCutout.
+            if (Build.VERSION.SDK_INT >= 29) {
+                Display display = getWindow().getDecorView().getDisplay();
+                if (display == null || display.getCutout() == null) return;
+            }
+            mode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
         if (params.layoutInDisplayCutoutMode == mode) return;
         params.layoutInDisplayCutoutMode = mode;
         getWindow().setAttributes(params);
