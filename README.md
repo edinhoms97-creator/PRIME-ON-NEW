@@ -13,7 +13,7 @@ Player Xtream Codes para Android e Android TV, com a mesma interface disponível
 ### Assinatura
 
 - A release 1.1.6 (código 9) usa `com.primeon.stream` e o mesmo certificado das releases 1.1.2, 1.1.3, 1.1.4 e 1.1.5. A instalação por cima do 1.0.0 original ou da versão 1.3.0 assinada com outra chave **não é compatível**. Desinstalar uma versão incompatível apaga seus dados locais, inclusive sessão, favoritos e histórico. Tenha os dados de acesso em mãos.
-- SHA-256 do **arquivo**: `1f5c32066b2d5a0b8b162de3e2f21edc8e85a882608259f9883312be0c07a469`.
+- SHA-256 do **arquivo**: `6f0271728c72f9068e5a9ffdc67eb332983c4e74a182273fd070fd6ca1fd541f`.
 - Para conferir, execute `apksigner verify --verbose --print-certs PRIME-ON-1.1.6-release.apk`. A impressão digital SHA-256 do **certificado** da release é `e6c76d513fcb7ec12164422ca1f53b8f2c47beac739597ec31670cab82804f0e`. Não é o hash do arquivo. Atualizações dessa instalação devem manter a mesma chave de distribuição.
 - Os testes usam `com.primeon.stream.debug`, outra instalação com dados próprios. O [workflow Android](.github/workflows/android.yml) valida a compilação da variante release **sem a chave privada** e publica apenas o artefato de teste `PRIME-ON-Android-debug`.
 
