@@ -157,6 +157,11 @@ class Player {
     }
   }
 
+  remoteBack() {
+    if (!this.preview && !this.menu.type && !this.failed && !this.root.classList.contains('is-idle')) return this.hideControls();
+    this.back();
+  }
+
   back() {
     if (this.menu.type) return this.menu.close();
     if (!this.live || this.preview) return this.close();
@@ -469,9 +474,11 @@ class Player {
     e.preventDefault();
     if (e.repeat && ['Enter', ' ', 'MediaPlayPause'].includes(k)) return;
     if (k === 'MediaStop') return this.close();
-    if (['Escape', 'Backspace', 'GoBack', 'BrowserBack'].includes(k) || [4, 461, 10009].includes(e.keyCode)) return this.back();
+    if (['Escape', 'Backspace', 'GoBack', 'BrowserBack'].includes(k) || [4, 461, 10009].includes(e.keyCode)) return this.remoteBack();
     if (this.preview) return this.guide.key(k, e.shiftKey);
+    const wasHidden = this.root.classList.contains('is-idle');
     this.wake();
+    if (k === 'Enter' && wasHidden) return focus(this.failed ? this.retry : this.play);
     if (k === 'MediaPlayPause' || (k === 'MediaPlay' && !this.playing) || (k === 'MediaPause' && this.playing)) return this.toggle();
     if (this.menu.type) return this.menu.key(k, e.shiftKey);
     const active = document.activeElement;
@@ -481,7 +488,8 @@ class Player {
     }
     if (k === 'Enter' && active.tagName === 'BUTTON' && this.root.contains(active)) return active.click();
     if (k.startsWith('Arrow')) return this.move(k, active);
-    if (k === ' ' || k === 'Enter' || k.toLowerCase() === 'k') return this.toggle();
+    if (k === 'Enter') return focus(this.failed ? this.retry : this.play);
+    if (k === ' ' || k.toLowerCase() === 'k') return this.toggle();
     if (this.live && ['ChannelUp', 'ChannelDown', 'PageUp', 'PageDown'].includes(k)) return this.zap(k.endsWith('Up') ? -1 : 1);
     if (this.failed) return;
     if (k === 'MediaTrackPrevious' || k === 'MediaRewind') return this.skip(-1);
@@ -536,7 +544,7 @@ export function openPlayer(opts) {
   player = new Player(opts);
 }
 
-export function backPlayer() { player?.back(); }
+export function backPlayer() { player?.remoteBack(); }
 export function closePlayer() { player?.close(); }
 export const isPlayerOpen = () => !!player;
 

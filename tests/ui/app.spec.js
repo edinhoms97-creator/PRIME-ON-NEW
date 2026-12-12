@@ -31,6 +31,15 @@ async function go(page, route) {
   await expect(page.locator(`[data-nav="${route}"]`)).toHaveClass(/is-active/);
 }
 
+async function leavePlayer(page) {
+  if (await page.locator('.pmenu-layer').count()) return page.evaluate(() => window.primeBack());
+  if (await page.locator('.player:not(.is-preview):not(.is-idle)').count()) {
+    await page.evaluate(() => window.primeBack());
+    await expect(page.locator('.player')).toHaveClass(/is-idle/);
+  }
+  await page.evaluate(() => window.primeBack());
+}
+
 function data() {
   return {
     login: { user_info: { auth: 1, status: 'Active' } },
@@ -299,7 +308,7 @@ test('Voltar da ficha mantém filtro, pasta, rolagens e foco além dos primeiros
     if (route === 'filmes') await page.keyboard.press('Enter');
     else await card.click();
     await expect(page.locator('.detail-title')).toHaveText('Obra 77');
-    if (route === 'filmes') await page.evaluate(() => window.primeBack());
+    if (route === 'filmes') await leavePlayer(page);
     else await page.locator('.detail-close').click();
     await expect(card).toBeFocused();
     await expect(card).toBeInViewport({ ratio: .99 });
@@ -469,7 +478,7 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
   await expect(page.locator('.hero-media img')).toHaveCount(0); // sem fundo de outro título
   await page.locator('.hero-actions .btn-primary').click();
   expect((await log())[0]).toMatchObject({ path: '/series/teste/simulado/50.mp4', cover: false });
-  await page.evaluate(() => window.primeBack());
+  await leavePlayer(page);
   await page.getByText('Mais informações').click();
   await page.getByText('Temporada 2').click();
   await page.locator('.ep').first().click();
@@ -510,7 +519,7 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
   const retry = (await log()).at(-1).id;
   expect((await log()).at(-1).volume).toBe(1);
   await expect(page.locator('.player-level')).toHaveCount(0);
-  await page.evaluate(() => window.primeBack());
+  await leavePlayer(page);
   await expect(page.locator('.player.is-preview .guide-epg')).toBeVisible();
   expect(await page.evaluate(() => window.volumes)).toEqual([]);
   expect(await page.evaluate(() => [window.aspects.at(-1), window.edgeToEdge])).toEqual([[retry, 'contain'], false]);
@@ -533,7 +542,7 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
   await page.keyboard.press('Enter');
   expect(await page.evaluate(() => window.aspects.at(-1))).toEqual([changed, 'fill']);
   expect(await page.evaluate(() => window.light)).toEqual([]);
-  await page.evaluate(() => window.primeBack());
+  await leavePlayer(page);
   await page.keyboard.press('ArrowDown');
   expect((await log()).at(-1).id).toBe(changed);
   await page.keyboard.press('Enter');
@@ -614,7 +623,7 @@ test.describe('Reprodução em smartphone', () => {
     await player.locator('.seek-input').fill('12');
     await expect.poll(() => media.evaluate(v => v.currentTime)).toBeCloseTo(12, 0);
     await media.evaluate(v => { window.lastVideo = v; });
-    await page.evaluate(() => window.primeBack());
+    await leavePlayer(page);
     await expect(player).toHaveCount(0);
     expect(await page.evaluate(() => [window.lastVideo.paused, window.lastVideo.hasAttribute('src')])).toEqual([true, false]);
     await page.locator('.hero-actions .btn-primary').click();
@@ -711,7 +720,7 @@ for (const [format, w, h] of [['m3u8', 160, 120], ['ts', 160, 120], ['m3u8', 320
     await expect(video).toHaveCSS('object-fit', 'contain'); // opção mantida ao reexpandir
     await page.keyboard.press('a');
     await expect(video).toHaveCSS('object-fit', 'fill');
-    await page.keyboard.press('Escape');
+    await leavePlayer(page);
     await expect(video).toHaveCSS('object-fit', 'contain');
     await checkCorners(video);
     await expect(page.locator('.guide-epg')).toBeVisible();
@@ -785,7 +794,7 @@ test('Ver tudo por seção da Home e favoritos com controle remoto', async ({ pa
     await rail.getByText('Ver tudo').click();
     await expect(page.locator('.catalog-title')).toHaveText(title);
     expect(await page.locator('.grid [data-key]').evaluateAll(cards => cards.map(card => card.dataset.key))).toEqual(keys);
-    await page.evaluate(() => window.primeBack());
+    await leavePlayer(page);
     await expect(page.locator('.hero-title')).toBeVisible();
   }
   await go(page, 'tv');
@@ -1338,7 +1347,7 @@ async function checkPhoneLayout(page, width) {
   await expect(below).toHaveCSS('border-top-color', 'rgb(255, 255, 255)');
   await page.keyboard.press('Enter');
   await expect(page.locator('.guide-channels')).toBeFocused();
-  await page.evaluate(() => window.primeBack());
+  await leavePlayer(page);
   await expect(below).toBeFocused();
   // Voltar pelas linhas que saíram da tela sem pular para o menu fixo.
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
@@ -1494,7 +1503,7 @@ test('Usuários fica à esquerda e o teclado não desloca o formulário de login
   await expect(userButton).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('.users-empty')).toContainText('Nenhum usuário salvo');
-  await page.evaluate(() => window.primeBack());
+  await leavePlayer(page);
   await expect(userButton).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('.field input').first()).toBeFocused();
@@ -1604,13 +1613,13 @@ test('guia por controle: categoria, EPG, mesma transmissão e retorno ao card e 
   await page.locator('.search-overlay .ch-card').first().click();
   await expect(guide.locator('.guide-name')).toHaveText('TV GLOBO HD');
   await expect(page.locator('.search-overlay')).toHaveCount(0);
-  await page.evaluate(() => window.primeBack());
+  await leavePlayer(page);
   await go(page, 'tv');
   await page.locator('[data-cat="news"]').click();
   const selected = page.locator('.ch-card').nth(1);
   await selected.click();
   await expect(page.locator('.guide-category')).toHaveText('NOTÍCIAS');
-  await page.evaluate(() => window.primeBack());
+  await leavePlayer(page);
   await expect(selected).toBeFocused();
 });
 
@@ -1925,7 +1934,7 @@ test('EPG em tela cheia acompanha o canal no ar e rola sem sintonizar, mesmo com
   await expect(rows.nth(11)).toBeInViewport({ ratio: .97 });
   await page.keyboard.press('Enter');
   await expect(page.locator('.pmenu')).toContainText('Descrição 11');
-  await page.evaluate(() => window.primeBack());
+  await leavePlayer(page);
   await expect(rows.nth(11)).toBeFocused();
   await page.locator('.epg-toggle').click();
   await expect(panel).toBeHidden();
@@ -1963,7 +1972,7 @@ test.describe('Tipo de aparelho durante a reprodução', () => {
       await expect(page.locator('.player-title')).toHaveText('O Filme');
       await expect(page.locator('.player-level, .player [aria-label="Volume"], .player [aria-label="Brilho"]')).toHaveCount(0);
       await page.keyboard.press('m');
-      await page.keyboard.press('Escape');
+      await leavePlayer(page);
     }
     expect(await page.evaluate(() => window.adjustments)).toEqual([]);
   });
@@ -1975,7 +1984,7 @@ test.describe('Tipo de aparelho durante a reprodução', () => {
       await page.locator('.hero-actions .btn-primary').tap();
       await expect(page.locator('.player')).toBeVisible();
       await expect(page.locator('.player-level, .player [aria-label="Volume"], .player [aria-label="Brilho"]')).toHaveCount(0);
-      await page.keyboard.press('Escape');
+      await leavePlayer(page);
     }
   });
 });
@@ -2086,7 +2095,7 @@ test('toques fora dos controles alternam HUD sem pausar e não interferem nos me
     await expect(player.locator('.pmenu')).toBeVisible();
     await player.locator('.pmenu .mini').click();
     await expect(player).not.toHaveClass(/is-idle/);
-    await page.keyboard.press('Escape');
+    await leavePlayer(page);
     if (mode === 'série') await page.locator('.detail-close').click();
     if (mode === 'canal') await page.keyboard.press('Escape');
   }
@@ -2103,5 +2112,27 @@ test('Android 5 sem PlaybackParams não oferece velocidade', async ({ page }) =>
   await login(page, catalog, true);
   await page.locator('.hero-actions .btn-primary').click();
   await expect(page.locator('.speed-button')).toBeHidden();
+  await leavePlayer(page);
+});
+
+test('OK mostra controles sem pausar; Voltar esconde e só depois sai', async ({ page }) => {
+  await page.goto(`${origin}/index.html?demo=1`);
+  await page.locator('.hero-actions .btn-primary').click();
+  const player = page.locator('.player');
+  const play = player.locator('.is-main');
+  await expect(play).toHaveAttribute('aria-label', 'Pausar');
   await page.keyboard.press('Escape');
+  await expect(player).toHaveClass(/is-idle/);
+  await expect(play).toHaveAttribute('aria-label', 'Pausar');
+  await page.keyboard.press('Enter');
+  await expect(player).not.toHaveClass(/is-idle/);
+  await expect(play).toBeFocused();
+  await expect(play).toHaveAttribute('aria-label', 'Pausar');
+  await page.keyboard.press('Enter');
+  await expect(play).toHaveAttribute('aria-label', 'Reproduzir');
+  await page.keyboard.press('Escape');
+  await expect(player).toHaveClass(/is-idle/);
+  await expect(play).toHaveAttribute('aria-label', 'Reproduzir');
+  await page.keyboard.press('Escape');
+  await expect(player).toHaveCount(0);
 });

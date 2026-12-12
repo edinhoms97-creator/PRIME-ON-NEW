@@ -20,7 +20,7 @@ if [[ "${1:-}" != --run-only ]]; then
   ffmpeg -v error -y -i build/test-media/fixture.ts -vf scale=320:240 \
     -c:v libx264 -preset ultrafast -profile:v baseline -pix_fmt yuv420p -g 15 \
     -c:a copy -f mpegts build/test-media/high.ts
-  ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+  ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee build/device-build.log
 fi
 if [[ "${1:-}" == --build-only ]]; then exit 0; fi
 

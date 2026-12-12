@@ -211,7 +211,7 @@ public final class PlaybackTest {
                 await("pausa", "document.querySelector('.pbtn.is-main')?.getAttribute('aria-label') === 'Reproduzir'");
                 checkVideoClick("Reproduzir");
                 checkMovieOptions();
-                app.onActivity(MainActivity::onBackPressed);
+                exitFullPlayer();
                 await("Voltar", "!document.querySelector('.player') && !window.primeMediaEvent");
                 app.onActivity(activity -> assertNull(find(activity.getWindow().getDecorView(), TextureView.class)));
                 app.onActivity(activity -> assertEquals(-1f, activity.getWindow().getAttributes().screenBrightness, .01));
@@ -265,7 +265,7 @@ public final class PlaybackTest {
                 js(aspect + "document.querySelector('.pmenu [data-value=fill]').click()");
                 assertSame(preview, checkChannel(false, true));
                 checkVideoClick("Pausar");
-                app.onActivity(MainActivity::onBackPressed);
+                exitFullPlayer();
                 await("voltar ao mini player", guide);
                 assertSame(preview, checkChannel(true, false));
                 app.onActivity(MainActivity::onBackPressed);
@@ -417,7 +417,7 @@ public final class PlaybackTest {
                 + "document.querySelector('.pmenu-option[data-value=\\\"" + level + "\\\"]').click()");
         await("mudar a resolução do decoder", "window.lastTracks.quality === " + level
                 + " && window.lastTracks.height === " + (level.equals("1") ? 240 : 120));
-        scenario.onActivity(MainActivity::onBackPressed);
+        exitFullPlayer();
         await("fechar episódio", "!document.querySelector('.player') && !!document.querySelector('.detail-close')");
         js("document.querySelector('.detail-close').click()");
         await("Home após série", "!!document.querySelector('.tile-card')");
@@ -469,6 +469,14 @@ public final class PlaybackTest {
         } finally {
             runner.removeMonitor(monitor);
         }
+    }
+
+    private void exitFullPlayer() throws InterruptedException {
+        if ("false".equals(js("document.querySelector('.player').classList.contains('is-idle')"))) {
+            scenario.onActivity(MainActivity::onBackPressed);
+            await("Voltar oculta controles", "document.querySelector('.player.is-idle') !== null");
+        }
+        scenario.onActivity(MainActivity::onBackPressed);
     }
 
     private void checkVideoClick(String action) throws InterruptedException {
