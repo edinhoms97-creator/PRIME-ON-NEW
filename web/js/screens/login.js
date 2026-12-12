@@ -1,8 +1,8 @@
 import { demoSession, loadCatalog } from '../api/provider.js';
-import { h, icon } from '../core/dom.js';
+import { savedUsers, forgetUser } from '../core/accounts.js';
+import { h, icon, clear } from '../core/dom.js';
 import { router } from '../core/router.js';
 import { XtreamError } from '../api/xtream.js';
-import { brandLogo } from '../ui/brand.js';
 import { toast } from '../ui/toast.js';
 import { loadingScreen } from '../ui/states.js';
 
@@ -12,13 +12,16 @@ import { loadingScreen } from '../ui/states.js';
  * O botão de demonstração libera o catálogo local sem credenciais.
  */
 export function renderLogin(initialError = '') {
-  const login = h('div', { class: 'login' });
+  const login = h('div', { class: 'login login--fixed' });
   const urlInput = h('input', { type: 'text', focusable: true, placeholder: 'https://example.com:443', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'none' });
   const userInput = h('input', { type: 'text', focusable: true, placeholder: 'Usuário', spellcheck: 'false', autocomplete: 'username', autocapitalize: 'none' });
   const passInput = h('input', { type: 'password', focusable: true, placeholder: 'Senha', autocomplete: 'current-password' });
   const btn = h('button', { class: 'login-btn', focusable: true, type: 'submit' }, 'ENTRAR');
   const demo = h('button', { class: 'login-link', focusable: true, type: 'button', onClick: () => connect(demoSession) }, 'Entrar em modo demonstração');
   const msg = h('div', { class: 'login-msg hidden', role: 'status' });
+  const users = h('button', {
+    type: 'button', class: 'login-users', focusable: true, 'aria-haspopup': 'dialog', onClick: openUsers,
+  }, h('span', { html: icon('user') }), 'USUÁRIOS');
 
   const showMsg = (text, type = 'error') => {
     msg.className = `login-msg ${type === 'error' ? 'is-error' : 'is-ok'}`;
@@ -69,21 +72,141 @@ export function renderLogin(initialError = '') {
       h('span', { class: 'field-ico', html: icon('lock') }),
       h('span', { class: 'field-body' },
         h('span', { class: 'field-label' }, 'Senha'), passInput)),
-    btn,
+    h('div', { class: 'login-submit' }, btn, users),
     msg);
 
   const card = h('div', { class: 'login-card' },
-    h('div', { class: 'login-title' }, brandLogo(), 'XTREAM CODES'),
+    h('div', { class: 'login-title' }, 'XTREAM CODES'),
     h('div', { class: 'login-sub' }, 'PRIME ON'),
     form,
     h('div', { class: 'login-foot' },
       demo,
-      h('span', { class: 'login-link', style: { textDecoration: 'none', cursor: 'default' } }, 'v1.1.2')),
-    h('p', { class: 'login-note' }, 'Use o host ou a URL do painel Xtream Codes. Prefira HTTPS. A sessão fica neste aparelho ou, na web, nesta aba.'));
+      h('span', { class: 'login-link', style: { textDecoration: 'none', cursor: 'default' } }, 'v1.1.3')),
+    h('p', { class: 'login-note' }, 'Prefira HTTPS. Seus acessos ficam salvos neste aparelho. Para removê-los, abra Usuários.'));
 
   login.appendChild(card);
   const el = h('div', { class: 'screen' }, login);
+  let panel;
+  let lastField = urlInput;
+  function dismissUsers() {
+    if (!panel) return false;
+    panel.remove();
+    panel = null;
+    card.removeAttribute('inert');
+    users.focus({ preventScroll: true });
+    return true;
+  }
+  el.dismissUsers = dismissUsers;
 
-  requestAnimationFrame(() => urlInput.focus());
+  function openUsers() {
+    if (panel || btn.disabled) return;
+    panel = accountPanel(user => {
+      dismissUsers();
+      // Em caso de rejeição, permitir corrigir a senha sem exibir a anterior.
+      urlInput.value = user.url;
+      userInput.value = user.username;
+      passInput.value = '';
+      connect(user);
+    }, dismissUsers);
+    card.setAttribute('inert', '');
+    login.appendChild(panel);
+    panel.querySelector('.users-back').focus({ preventScroll: true });
+  }
+
+  card.addEventListener('keydown', event => {
+    const input = event.target;
+    if (event.key === 'ArrowLeft' && input !== users) {
+      if (input.tagName === 'INPUT' && input.selectionEnd !== 0) return;
+      lastField = input;
+      users.focus({ preventScroll: true });
+    } else if (event.key === 'ArrowRight' && input === users) {
+      lastField.focus({ preventScroll: true });
+    } else return;
+    event.preventDefault();
+  });
+
+  // Manter o centro do formulário, inclusive em WebViews que redimensionam
+  // a área visível durante a digitação. Rotacionar ainda recalcula o tamanho.
+  const viewport = document.querySelector('meta[name="viewport"]');
+  const initialViewport = viewport.content;
+  viewport.content = `${initialViewport}, interactive-widget=overlays-content`;
+  globalThis.PrimeNative?.setLoginMode?.(true);
+  let width;
+  function fixHeight() {
+    if (width === window.innerWidth && card.querySelector('input:focus')) return;
+    width = window.innerWidth;
+    const height = window.innerHeight;
+    login.style.height = `${height}px`;
+    login.classList.toggle('login--compact', height <= 420);
+    login.classList.toggle('login--short', height <= 350 || width / height >= 2.3);
+  }
+  fixHeight();
+  window.addEventListener('resize', fixHeight);
+  el.__destroy = () => {
+    window.removeEventListener('resize', fixHeight);
+    viewport.content = initialViewport;
+    globalThis.PrimeNative?.setLoginMode?.(false);
+  };
+  requestAnimationFrame(() => { if (!panel) urlInput.focus({ preventScroll: true }); });
   return el;
+}
+
+function accountPanel(choose, dismiss) {
+  const list = h('div', { class: 'users-list' });
+  const back = h('button', { class: 'users-back', type: 'button', focusable: true, onClick: dismiss }, 'Voltar');
+  const panel = h('div', { class: 'users-layer', role: 'dialog', 'aria-label': 'Usuários', 'aria-modal': 'true' },
+    h('div', { class: 'login-card users-panel' },
+      h('div', { class: 'section-head' }, h('h2', { class: 'login-title' }, 'USUÁRIOS'), back), list));
+  panel.addEventListener('click', e => { if (e.target === panel) dismiss(); });
+  panel.addEventListener('keydown', e => {
+    if (e.key === 'Tab') {
+      const buttons = [...panel.querySelectorAll('button:not(:disabled)')];
+      const next = buttons.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1);
+      buttons[(next + buttons.length) % buttons.length].focus();
+      e.preventDefault();
+    } else if (e.key === 'Backspace') {
+      e.preventDefault();
+      dismiss();
+    }
+  });
+
+  function paint(accounts, focus = 0) {
+    if (!panel.isConnected) return;
+    clear(list);
+    if (!accounts.length) {
+      list.appendChild(h('p', { class: 'users-empty' }, 'Nenhum usuário salvo. Entre com sua conta para adicioná-la.'));
+      back.focus();
+      return;
+    }
+    for (const [index, user] of accounts.entries()) {
+      const select = h('button', {
+        class: 'users-select', type: 'button', focusable: true, onClick: () => choose(user),
+      }, h('span', { class: 'truncate' }, user.username), h('small', { class: 'truncate' }, user.url));
+      let confirm = false;
+      const remove = h('button', {
+        class: 'users-remove', type: 'button', focusable: true,
+        onBlur: () => { confirm = false; remove.textContent = 'Remover'; },
+        onClick: async () => {
+          if (!confirm) {
+            confirm = true;
+            remove.textContent = 'Confirmar';
+            return;
+          }
+          remove.disabled = true;
+          try { paint(await forgetUser(user), index); }
+          catch {
+            remove.disabled = false;
+            remove.focus();
+            toast('Não foi possível remover este usuário.', { iconName: 'info' });
+          }
+        },
+      }, 'Remover');
+      list.appendChild(h('div', { class: 'users-row' }, select, remove));
+    }
+    list.children[Math.min(focus, accounts.length - 1)].firstElementChild.focus();
+  }
+  savedUsers().then(users => paint(users)).catch(() => {
+    list.appendChild(h('p', { class: 'users-empty' }, 'Não foi possível abrir os acessos salvos.'));
+  });
+  return panel;
 }

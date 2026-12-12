@@ -1,6 +1,5 @@
 import { h, icon } from '../core/dom.js';
 import { store } from '../core/store.js';
-import { router } from '../core/router.js';
 import { toast } from './toast.js';
 
 /** Não deixar o ícone de imagem quebrada ou duplicar texto sobre a arte. */
@@ -60,10 +59,7 @@ export function channelCard(ch, { onOpen }) {
     h('div', { class: `ch-logo ${logo ? '' : 'no-art'}` }, logo, h('span', {}, initials)),
     h('div', { class: 'ch-meta' },
       h('span', { class: 'ch-name' }, `${String(ch.num).padStart(3, '0')} | ${ch.name}`),
-      h('span', {
-        class: 'ch-epg', title: 'Ver programação',
-        onClick: e => { e.stopPropagation(); router.go(`detalhe/live/${ch.id}`); },
-      }, ch.epg?.title || 'Sem programação')),
+      h('span', { class: 'ch-epg', title: 'Ver programação' }, ch.epg?.title || 'Sem programação')),
     h('div', { class: 'ch-bar' }, h('i', { style: { width: `${(ch.epg?.progress || 0) * 100}%` } })),
     watchButton(key));
 }

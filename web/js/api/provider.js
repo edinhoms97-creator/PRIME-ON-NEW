@@ -1,7 +1,8 @@
+import { rememberUser } from '../core/accounts.js';
 import { CATALOG_TTL, DAY, EPG_TTL, PlaylistCache, fresh } from '../core/cache.js';
 import { store } from '../core/store.js';
 import { demoCatalog } from './demo.js';
-import { guideWindow, XtreamClient, XtreamError } from './xtream.js';
+import { guideWindow, nowPlaying, XtreamClient, XtreamError } from './xtream.js';
 
 const KINDS = ['live', 'vod', 'series'];
 const LABELS = { live: 'TODOS OS CANAIS', vod: 'TODOS OS FILMES', series: 'TODAS AS SÉRIES' };
@@ -31,7 +32,25 @@ class DemoProvider {
   }
 
   async detail(kind, id) { return this.catalog[kind].items.find(x => x.id === id); }
-  async epg() { return []; }
+  // A grade simulada fica restrita ao modo de demonstração.
+  async epg(id) {
+    const ch = this.catalog.live.items.find(item => item.id === id);
+    if (!ch) return [];
+    this.startedAt ??= Date.now();
+    const hour = 3600000;
+    const first = Math.floor((this.startedAt - ch.epg.progress * hour) / 60000) * 60000;
+    const schedule = [
+      [ch.epg.title, `Programação de demonstração de ${ch.name}.`],
+      ['Giro de notícias', 'Os principais acontecimentos do Brasil e do mundo.'],
+      ['Em destaque', 'Reportagens especiais sobre cultura, esportes e tecnologia.'],
+      ['Entrevista', 'Uma conversa com os convidados do dia.'],
+      ['Panorama', 'Histórias e curiosidades de diferentes regiões do país.'],
+      ['Especial da semana', 'Uma seleção dos melhores momentos da semana.'],
+    ];
+    return guideWindow(schedule.map(([title, desc], i) => ({
+      title, desc, start: first + i * hour, end: first + (i + 1) * hour,
+    })));
+  }
   streamUrl() { return null; }
 }
 
@@ -177,14 +196,40 @@ export class XtreamProvider {
     return { ...item, ...details };
   }
 
-  async epg(id, full = false) {
-    // A grade leve não baixa três dias por canal. O detalhe sempre consulta a
-    // tabela completa, mesmo quando o resumo só contém o programa atual.
-    const read = extended => this.cached(`${extended ? 'guide' : 'epg'}:${id}`, EPG_TTL,
-      async () => guideWindow(await this.client.epg(id, extended))).catch(() => []);
-    if (!full) return guideWindow(await read(false));
-    const [guide, summary] = await Promise.all([read(true), read(false)]);
-    return guideWindow([...guide, ...summary]);
+  async epg(id, full = false, onPartial) {
+    const read = (key, extended, limit) => this.cached(`${key}:${id}`, EPG_TTL,
+      async () => guideWindow(await this.client.epg(id, extended, limit))).catch(() => []);
+    const summary = read('epg', false);
+    if (!full) return guideWindow(await summary);
+
+    // Uma fonte lenta não esconde a grade que a outra já trouxe. O player
+    // independe das duas e a grade de cards nunca aciona o caminho completo.
+    const progress = async promise => {
+      const rows = guideWindow(await promise);
+      if (rows.length) onPartial?.(rows);
+      return rows;
+    };
+    const [table, short] = await Promise.all([progress(read('guide', true)), progress(summary)]);
+    let result = guideWindow([...table, ...short]);
+    const future = rows => rows.some(row => row.start > Date.now());
+    if (!this.disposed && !future(table)) {
+      // Alguns painéis têm apenas get_short_epg e respeitam o limite informado.
+      const more = await read('extended', false, 240);
+      result = guideWindow([...result, ...more]);
+    }
+    if (this.disposed || (nowPlaying(result) && future(result))) return result;
+    const xmlId = this.catalog.live.items.find(ch => ch.id === id)?.epgChannelId;
+    if (!xmlId || /^(null|0|n\/a)$/i.test(xmlId)) return result;
+    if (result.length) onPartial?.(result);
+    const extra = await this.cached(`xml:${xmlId}`, EPG_TTL, async () => {
+      // Uma única leitura, compartilhada por todos os canais do mesmo painel.
+      if (!fresh(this.xml?.time, EPG_TTL) || this.xml.time < this.catalog.updatedAt) {
+        const ids = new Set(this.catalog.live.items.map(ch => ch.epgChannelId).filter(Boolean));
+        this.xml = { time: Date.now(), index: this.client.xmltv(ids) };
+      }
+      return guideWindow((await this.xml.index).get(xmlId) || []);
+    }).catch(() => []);
+    return guideWindow([...result, ...extra]);
   }
 
   streamUrl(kind, item, ext) {
@@ -204,6 +249,8 @@ export const getProvider = () => provider;
 export async function loadCatalog(session, options) {
   const next = session.demo ? new DemoProvider() : new XtreamProvider(session);
   const catalog = await next.load(options);
+  // Só depois da autenticação e da playlist válidas. Inclui a sessão do 1.1.2.
+  store.usersSaved = await rememberUser(next.session);
   provider = next;
   store.setSession(next.session);
   store.catalog = catalog;

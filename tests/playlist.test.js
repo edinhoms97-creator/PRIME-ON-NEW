@@ -176,3 +176,66 @@ test('somente os detalhes pedem o guia completo; combina o resumo e limita tamb�
   delete data.get_short_epg;
   assert.deepEqual(await provider.epg('9', true), []);
 });
+
+test('sem tabela completa, amplia o resumo; XMLTV sob demanda é compartilhado entre canais vinculados', async t => {
+  const { data } = panel(t);
+  data.get_live_streams = [7, 8, 9].map(id => ({ stream_id: id, name: 'Canal ' + id, epg_channel_id: `TV${id}.br` }));
+  const provider = new XtreamProvider(account('xmltv'));
+  await provider.load();
+  const now = Date.now();
+  const line = { title: 'Resumo', start: now - 60000, end: now + 60000 };
+  t.mock.method(provider.client, 'epg', async (id, full, limit) => {
+    if (full) throw new Error();
+    if (id !== '7') return [];
+    return limit > 6 ? [line, { title: 'Próximo', start: line.end, end: now + 600000 }] : [line];
+  });
+  const xml = t.mock.method(provider.client, 'xmltv', async () => new Map([
+    ['tv8.br', [{ ...line, title: 'Canal oito' }]], ['tv9.br', [{ ...line, title: 'Canal nove' }]],
+  ]));
+  const titles = rows => rows.map(e => e.title);
+  assert.deepEqual(titles(await provider.epg('7', true)), ['Resumo', 'Próximo']);
+  assert.deepEqual(await provider.epg('9'), []);
+  assert.equal(xml.mock.callCount(), 0);
+  const guides = await Promise.all(['8', '9', '8'].map(id => provider.epg(id, true)));
+  assert.deepEqual(guides.map(titles), [['Canal oito'], ['Canal nove'], ['Canal oito']]);
+  assert.equal(xml.mock.callCount(), 1);
+});
+
+test('Usuários guarda somente entradas aceitas, inclusive a sessão antiga, e não perde acessos ao sair', async t => {
+  const { data } = panel(t);
+  const { savedUsers, forgetUser } = await import('../web/js/core/accounts.js');
+  const users = () => savedUsers().then(list => list.filter(item => item.username.startsWith('conta-')));
+  const a = account('conta-a');
+  const b = account('conta-b');
+  data.login.user_info.auth = 0;
+  await assert.rejects(loadCatalog(a), { code: 'auth' });
+  assert.deepEqual(await users(), []);
+  data.login = responses().login;
+  await new XtreamProvider(a).load(); // 1.1.2: sessão e catálogo, ainda sem registro de Usuários
+  await loadCatalog(a, { restore: true });
+  await endSession();
+  assert.deepEqual(await users(), [a]);
+  await loadCatalog(b);
+  await endSession();
+  await loadCatalog({ demo: true });
+  await endSession();
+  assert.deepEqual(await users(), [b, a]);
+  const updated = { ...a, password: 'novo-dado-de-teste' };
+  await loadCatalog(updated);
+  await endSession();
+  assert.deepEqual(await users(), [updated, b]);
+  const raw = await new Promise(resolve => {
+    const request = indexedDB.open('primeon.accounts');
+    request.onsuccess = () => {
+      const read = request.result.transaction('vault').objectStore('vault').get('users');
+      read.onsuccess = () => { request.result.close(); resolve(read.result); };
+    };
+  });
+  assert.equal(raw.key.extractable, false);
+  assert.equal(raw.key.algorithm.name, 'AES-GCM');
+  assert.doesNotMatch(JSON.stringify(raw), /novo-dado-de-teste|dado-sintético|conta-a/);
+  await forgetUser(updated);
+  assert.deepEqual(await users(), [b]);
+  await forgetUser(b);
+  assert.deepEqual(await users(), []);
+});

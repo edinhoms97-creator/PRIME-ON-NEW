@@ -1,4 +1,5 @@
 import { DAY, EPG_WINDOW } from '../core/cache.js';
+import { guideEntries, readXmltv, serverOffset } from './epg.js';
 
 /** Normalização do player_api.php. Nada de corpo, URL ou erro bruto nos diagnósticos. */
 const MESSAGES = {
@@ -72,24 +73,6 @@ export function epoch(value) {
   return Number.isFinite(n) && n > 0 ? (n < 1e12 ? n * 1000 : n) : 0;
 }
 
-function panelDate(value, offset) {
-  const str = clean(value).replace(' ', 'T');
-  if (!str) return 0;
-  const absolute = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(str);
-  const ms = Date.parse(absolute ? str : `${str}Z`);
-  return Number.isFinite(ms) ? ms - (absolute ? 0 : offset) : 0;
-}
-
-function epgText(raw) {
-  const value = clean(raw);
-  if (value.length < 4 || !/^[\w+/]+={0,2}$/.test(value)) return value;
-  try {
-    const bytes = Uint8Array.from(atob(value), c => c.charCodeAt(0));
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    return /[\x00-\x08\x0e-\x1f\x7f]/.test(text) ? value : clean(text);
-  } catch { return value; } // título em texto, não base64
-}
-
 // A janela é móvel. Também é aplicada na leitura de um guia salvo/offline.
 export function guideWindow(entries, now = Date.now()) {
   const limit = now + EPG_WINDOW;
@@ -157,30 +140,30 @@ export class XtreamClient {
 
   get credentials() { return { url: this.base, username: this.username, password: this.password }; }
 
-  buildUrl(action, extra) {
+  buildUrl(action, extra, xmltv = false) {
     const params = new URLSearchParams({ username: this.username, password: this.password });
     if (action) params.set('action', action);
     for (const [name, value] of Object.entries(extra || {})) {
       if (value != null) params.set(name, value);
     }
-    return `${this.base}/player_api.php?${params}`;
+    return `${this.base}/${xmltv ? 'xmltv' : 'player_api'}.php?${params}`;
   }
 
   cancel() {
     for (const controller of this.active) controller.abort();
   }
 
-  async request(action, extra) {
+  async request(action, extra, xmlChannels) {
     const controller = new AbortController();
     this.active.add(controller);
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, this.timeout);
     try {
-      const url = this.buildUrl(action, extra);
+      const url = this.buildUrl(action, extra, !!xmlChannels);
       // O WebView intercepta esta rota local em uma thread de I/O. Não existe
       // proxy público e a URL autenticada nunca entra no histórico do WebView.
       const native = globalThis.PrimeNative?.apiVersion?.() === 2;
-      const headers = { Accept: 'application/json,text/plain,*/*' };
+      const headers = { Accept: xmlChannels ? 'application/xml,text/xml,*/*' : 'application/json,text/plain,*/*' };
       if (native) headers['X-Prime-Endpoint'] = url;
       const res = await fetch(native ? '/xtream-api' : url, {
         headers, signal: controller.signal, cache: 'no-store', credentials: 'omit',
@@ -190,6 +173,7 @@ export class XtreamClient {
       if (res.status === 408 || res.status === 504) throw new XtreamError('timeout');
       if (native && res.status === 502) throw new XtreamError('network');
       if (!res.ok) throw new XtreamError('http', `${MESSAGES.http} (HTTP ${res.status})`);
+      if (xmlChannels) return await readXmltv(res.body, xmlChannels);
       const text = (await res.text()).trim(); // o timeout também cobre o download do corpo
       if (!text) throw new XtreamError('empty');
       let result;
@@ -218,9 +202,7 @@ export class XtreamClient {
     const expires = epoch(info.exp_date);
     if (expires && expires <= Date.now()) throw new XtreamError('auth', 'Sua conta está expirada.');
     const server = data.server_info || {};
-    const wallClock = panelDate(server.time_now, 0);
-    const timestamp = epoch(server.timestamp_now);
-    this.offset = timestamp && wallClock ? Math.round((wallClock - timestamp) / 60000) * 60000 : 0;
+    this.offset = serverOffset(server);
     const formats = Array.isArray(info.allowed_output_formats) ? info.allowed_output_formats : [];
     return {
       username: this.username, status: status || 'Active', expires, offset: this.offset,
@@ -251,20 +233,20 @@ export class XtreamClient {
       num: Number(s.num) || i + 1,
       name: clean(s.name) || `Canal ${i + 1}`,
       logo: this.image(s.stream_icon),
+      epgChannelId: clean(s.epg_channel_id || s.tvg_id).toLowerCase(),
       ...category(s),
     }));
   }
 
-  async epg(id, full = false) {
+  async epg(id, full = false, limit = 6) {
     const data = await this.request(full ? 'get_simple_data_table' : 'get_short_epg', {
-      stream_id: id, limit: full ? null : 6,
+      stream_id: id, limit: full ? null : limit,
     });
-    if (!data?.epg_listings) return [];
-    return rows(data.epg_listings).filter(Boolean).map(e => ({
-      title: epgText(e.title), desc: epgText(e.description),
-      start: epoch(e.start_timestamp) || epoch(e.start) || panelDate(e.start, this.offset),
-      end: epoch(e.stop_timestamp) || epoch(e.end_timestamp) || epoch(e.end || e.stop) || panelDate(e.end || e.stop, this.offset),
-    })).filter(e => e.title).sort((a, b) => a.start - b.start);
+    return guideEntries(data, this.offset);
+  }
+
+  xmltv(channelIds) {
+    return this.request(null, null, channelIds);
   }
 
   // A arte já vem do painel: pode ser URL, array ou um array em texto.

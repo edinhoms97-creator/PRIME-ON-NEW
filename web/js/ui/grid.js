@@ -1,11 +1,12 @@
 import { getProvider } from '../api/provider.js';
 import { nowPlaying } from '../api/xtream.js';
 import { h } from '../core/dom.js';
+import { store } from '../core/store.js';
 import { channelCard, posterCard } from './cards.js';
 
 // A fila pertence à grade, não ao catálogo. Só os canais em tela consultam
 // programação. Descartar a tela também descarta observadores e trabalho pendente.
-function visibleGuide(provider) {
+export function visibleGuide(provider, render) {
   const channels = new WeakMap();
   const visible = new Set();
   const queue = new Set();
@@ -16,6 +17,7 @@ function visibleGuide(provider) {
     const ch = channels.get(card);
     const entries = await provider.epg(ch.id);
     if (stopped || !card.isConnected) return;
+    if (render) return render(card, ch, entries);
     ch.epg = nowPlaying(entries);
     const upcoming = entries.find(e => e.start > Date.now());
     card.querySelector('.ch-epg').textContent = ch.epg?.title || (upcoming ? `A seguir: ${upcoming.title}` : 'Sem programação');
@@ -26,7 +28,8 @@ function visibleGuide(provider) {
     while (!stopped && !document.hidden && active < 3 && queue.size) {
       const card = queue.values().next().value;
       queue.delete(card);
-      if (!visible.has(card)) continue;
+      if (!visible.has(card) || !card.isConnected) continue;
+      if (document.documentElement.classList.contains('player-open') && !card.closest('.is-preview')) continue;
       active++;
       load(card).finally(() => { active--; drain(); });
     }
@@ -38,10 +41,13 @@ function visibleGuide(provider) {
     }
     drain();
   });
-  const timer = setInterval(() => { visible.forEach(card => queue.add(card)); drain(); }, 60000);
+  const refresh = () => { visible.forEach(card => queue.add(card)); drain(); };
+  const timer = setInterval(refresh, 60000);
+  const off = store.subscribe(reason => { if (reason === 'player:closed') refresh(); });
   return {
     observe(card, ch) { channels.set(card, ch); observer.observe(card); },
-    disconnect() { stopped = true; clearInterval(timer); observer.disconnect(); queue.clear(); visible.clear(); },
+    unobserve(card) { observer.unobserve(card); queue.delete(card); visible.delete(card); },
+    disconnect() { stopped = true; off(); clearInterval(timer); observer.disconnect(); queue.clear(); visible.clear(); },
   };
 }
 

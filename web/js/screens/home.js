@@ -1,10 +1,9 @@
 import { getProvider } from '../api/provider.js';
 import { nowPlaying } from '../api/xtream.js';
 import { h, icon, clear } from '../core/dom.js';
-import { router } from '../core/router.js';
 import { store } from '../core/store.js';
 import { artwork, tileCard, histCard } from '../ui/cards.js';
-import { playTitle } from '../ui/playback.js';
+import { openInfo, playTitle } from '../ui/playback.js';
 import { isPlayerOpen } from '../ui/player.js';
 import { isSearchOpen } from '../ui/search.js';
 import { buildScreen, attachScrollHeader } from '../ui/shell.js';
@@ -27,7 +26,7 @@ function heroBanner(featured) {
       h('div', { class: 'hero-actions' },
         h('button', { class: 'btn btn-primary', focusable: true, onClick: () => playTitle(item.kind, item, hero) },
           h('span', { html: icon('play') }), 'Assistir'),
-        h('button', { class: 'btn btn-ghost', focusable: true, onClick: () => router.go(`detalhe/${item.kind}/${item.id}`) },
+        h('button', { class: 'btn btn-ghost', focusable: true, onClick: () => openInfo(item) },
           h('span', { html: icon('info') }), 'Mais informações'))), dots);
 
   function paint(next) {
@@ -114,7 +113,6 @@ function railHeader(title, target) {
 export function renderHome() {
   const { featured, trending } = store.catalog;
   const hero = featured.length ? heroBanner(featured) : null;
-  const openInfo = item => router.go(`detalhe/${item.kind}/${item.id}`);
   function rail(title, kind) {
     const items = trending[kind];
     if (!items.length) return null;
@@ -136,7 +134,12 @@ export function renderHome() {
   const el = buildScreen({ active: 'home', body, flush: true });
   el.querySelector('.shell').classList.add('shell--home');
   attachScrollHeader(el);
-  const off = store.subscribe(reason => { if (reason === 'player:closed') paintHistory(); });
+  const off = store.subscribe(reason => {
+    if (reason !== 'player:closed') return;
+    const selected = history.contains(document.activeElement) && document.activeElement.dataset.key;
+    paintHistory();
+    if (selected) (history.querySelector(`[data-key="${selected}"]`) || history.querySelector('button'))?.focus({ preventScroll: true });
+  });
   el.__destroy = () => { hero?.__destroy(); off(); };
   requestAnimationFrame(() => el.querySelector('.hero-actions .btn')?.focus({ preventScroll: true }));
   return el;

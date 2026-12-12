@@ -11,6 +11,10 @@
 .player-frame{position:absolute;inset:0;overflow:hidden;background:#000}
 .player-frame video{display:block;width:100%;height:100%;object-fit:contain;object-position:center;background:#000}
 .player.is-cover .player-frame video{object-fit:cover}
+/* Em TV, estender até 16:9 não é dar zoom. Os quatro cantos do sinal ficam
+   dentro do quadro, também em uma TV 4:3 ou em uma tela ultralarga. */
+.player.is-wide:not(.is-preview) .player-frame{width:min(100%,177.777778vh);height:min(100%,56.25vw);margin:auto}
+.player.is-wide .player-frame video{object-fit:fill}
 /* O TextureView fica atrás do WebView. Só o HUD desenha sobre o vídeo. */
 .native-player body,.native-player .player,.native-player .player-frame{background:transparent}
 .player-open #screen,.player-open .toasts{visibility:hidden}

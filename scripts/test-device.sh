@@ -8,6 +8,12 @@ if [[ "${1:-}" != --run-only ]]; then
   ffmpeg -v error -y -f lavfi -i color=c=gray:s=160x120:r=15 -f lavfi -i sine=frequency=300 \
     -t 25 -c:v libx264 -preset ultrafast -profile:v baseline -pix_fmt yuv420p -g 15 \
     -c:a aac -b:a 32k -movflags +faststart build/test-media/fixture.mp4
+  # Quatro marcadores: além das dimensões, a captura da prévia verifica
+  # se o WebView não cobriu a textura e se nenhum canto foi recortado.
+  ffmpeg -v error -y -i build/test-media/fixture.mp4 \
+    -vf 'drawbox=0:0:16:12:white:t=fill,drawbox=144:0:16:12:white:t=fill,drawbox=0:108:16:12:white:t=fill,drawbox=144:108:16:12:white:t=fill' \
+    -c:v libx264 -preset ultrafast -profile:v baseline -pix_fmt yuv420p -g 15 \
+    -c:a copy -f mpegts build/test-media/fixture.ts
   ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
 fi
 if [[ "${1:-}" == --build-only ]]; then exit 0; fi

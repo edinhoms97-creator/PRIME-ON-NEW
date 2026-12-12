@@ -32,6 +32,7 @@ final class NativePlayer {
     private int token, width, height, duration, buffered, position;
     private boolean prepared, requested, live, cover, seeking;
     private float volume;
+    private double left, top, right, bottom;
 
     NativePlayer(FrameLayout stage, WebView hud) {
         this.stage = stage;
@@ -51,6 +52,8 @@ final class NativePlayer {
         }
         live = isLive;
         cover = fill;
+        left = top = 0;
+        right = bottom = 1;
         volume = (float) Math.max(0, Math.min(1, level));
         position = live ? 0 : (int) Math.max(0, resume * 1000);
         width = height = duration = buffered = 0;
@@ -69,7 +72,8 @@ final class NativePlayer {
             @Override public void onSurfaceTextureUpdated(SurfaceTexture source) {}
             @Override public void onSurfaceTextureSizeChanged(SurfaceTexture source, int w, int h) {}
         });
-        stage.addView(texture, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        stage.addView(texture, new FrameLayout.LayoutParams(-1, -1, Gravity.TOP | Gravity.LEFT));
+        resize();
     }
 
     private void prepare(String url) {
@@ -129,18 +133,35 @@ final class NativePlayer {
                 emit("ended", "");
             });
             player.setDataSource(stage.getContext(), Uri.parse(url), Collections.singletonMap("User-Agent", AppClient.USER_AGENT));
+            // Sem o modo WITH_CROPPING: todos os cantos devem chegar à textura.
+            if (live) player.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT);
             player.prepareAsync();
         } catch (Exception error) { fail("network"); }
     }
 
+    // O WebView envia frações do viewport, não pixels CSS. O mesmo Surface
+    // acompanha o mini player, a tela cheia e a rotação sem reabrir o stream.
+    void bounds(int id, double l, double t, double r, double b) {
+        if (token != id || !live || !(r > l && b > t)) return;
+        left = l;
+        top = t;
+        right = r;
+        bottom = b;
+        resize();
+    }
+
     private void resize() {
         int w = stage.getWidth(), h = stage.getHeight();
-        if (texture == null || width <= 0 || height <= 0 || w <= 0 || h <= 0) return;
-        int[] size = VideoFrame.size(w, h, width, height, cover);
+        if (texture == null || w <= 0 || h <= 0) return;
+        if (!(live && cover) && (width <= 0 || height <= 0)) return;
+        int[] frame = VideoFrame.bounds(w, h, width, height, live, cover, left, top, right, bottom);
         FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) texture.getLayoutParams();
-        if (layout.width == size[0] && layout.height == size[1]) return;
-        layout.width = size[0];
-        layout.height = size[1];
+        if (layout.leftMargin == frame[0] && layout.topMargin == frame[1]
+                && layout.width == frame[2] && layout.height == frame[3]) return;
+        layout.leftMargin = frame[0];
+        layout.topMargin = frame[1];
+        layout.width = frame[2];
+        layout.height = frame[3];
         texture.setLayoutParams(layout);
     }
 

@@ -135,3 +135,56 @@ test('aceita backdrop e fanart do painel, inclusive arrays em texto, sem links i
   assert.deepEqual(metadata.altBackdrops, ['https://painel.test:8443/alternativa.jpg']);
   assert.equal(client.metadata({ backdrop_path: [], fanart: '/fundo.jpg' }).backdrop, 'https://painel.test:8443/fundo.jpg');
 });
+
+test('EPG aceita listas diretas e aninhadas, Base64, relógio IANA e datas absolutas', async t => {
+  const api = make();
+  const result = t.mock.method(api, 'request', async () => ({
+    user_info: { auth: 1 }, server_info: { timezone: 'America/Sao_Paulo' },
+  }));
+  await api.authenticate();
+  assert.equal(api.offset, -10800000);
+  const first = { title: Buffer.from('Notícias e ação').toString('base64'), desc: 'Manhã no estado',
+    start: '2026-12-11 09:00:00', stop: '2026-12-11T13:00:00Z' };
+  const second = { name: 'Jornal', start_time: '1796994000', stop_time: '20261211110000 -0300' };
+  for (const response of [[first, second], { data: { epg: { '2026-12-11': [first, second] } } },
+    { epg_listings: { 58: first, 42: second }, info: { title: 'Não é um programa' } }]) {
+    result.mock.mockImplementation(async () => response);
+    const rows = await api.epg('9');
+    assert.deepEqual(rows, [
+      { title: 'Notícias e ação', desc: 'Manhã no estado', start: Date.UTC(2026, 11, 11, 12), end: Date.UTC(2026, 11, 11, 13) },
+      { title: 'Jornal', desc: '', start: Date.UTC(2026, 11, 11, 13), end: Date.UTC(2026, 11, 11, 14) },
+    ]);
+  }
+});
+
+test('XMLTV na ponte Android: fuso explícito, UTF-8, CDATA, entidades e filtro de canal e data', async t => {
+  const api = make();
+  globalThis.PrimeNative = { apiVersion: () => 2 };
+  t.after(() => { delete globalThis.PrimeNative; });
+  const now = Date.UTC(2026, 11, 11, 12);
+  t.mock.method(Date, 'now', () => now);
+  const xml = `<?xml version="1.0" encoding="utf-8"?><tv>
+    <programme channel="HD.br" start="20261211083000 -0300" stop="20261211093000 -0300">
+      <title>Ação &amp; Informação</title><desc><![CDATA[O noticiário.]]></desc></programme>
+    <programme channel="outro" start="20261211123000 +0000"><title>Outro canal</title></programme>
+    <programme channel="HD.br" start="20261214120000 +0000"><title>Fora da janela</title></programme>
+    <programme channel="HD.br" start="20261211110000 +0000" stop="20261211120000 +0000"><title>Passou</title></programme>
+  </tv>`;
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
+    start(c) {
+      const bytes = new TextEncoder().encode(xml);
+      for (let i = 0; i < bytes.length; i += 7) c.enqueue(bytes.subarray(i, i + 7));
+      c.close();
+    },
+  })));
+  const index = await api.xmltv(new Set(['hd.br']));
+  const [url, options] = fetch.mock.calls[0].arguments;
+  assert.equal(url, '/xtream-api');
+  const endpoint = new URL(options.headers['X-Prime-Endpoint']);
+  assert.equal(endpoint.pathname, '/prefixo/xmltv.php');
+  assert.equal(endpoint.searchParams.get('username'), session.username);
+  assert.equal(index.size, 1);
+  assert.deepEqual(index.get('hd.br'), [{
+    title: 'Ação & Informação', desc: 'O noticiário.', start: now - 1800000, end: now + 1800000,
+  }]);
+});

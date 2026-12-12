@@ -82,6 +82,60 @@
 .login-msg.is-error{border-color:rgba(255,255,255,.5);background:rgba(255,255,255,.12);color:#fff}
 .login-msg.is-ok{border-color:rgba(255,255,255,.5);background:rgba(255,255,255,.14)}
 .login-note{margin-top:1rem;font-size:.6875rem;line-height:1.6;color:var(--txt-4);text-align:center}
+/* O atalho fica à esquerda, na altura de Entrar. A abertura da lista não
+   altera o tamanho da tela nem força o formulário a rolar para o campo. */
+.login--fixed{
+  --users-w:clamp(10rem,50vw - 23rem,15rem);--users-gap:1.35rem;--card-pad:2.4rem;
+  position:fixed;bottom:auto;overflow:hidden;
+}
+.login-submit{position:relative;margin-top:.35rem;display:flex;gap:.8rem}
+.login-submit .login-btn{flex:1;min-width:0;margin:0}
+.login-users{
+  position:absolute;top:0;right:calc(100% + var(--card-pad) + var(--users-gap));
+  width:var(--users-w);height:100%;display:flex;align-items:center;justify-content:center;gap:.72rem;
+  border:1px solid rgba(255,255,255,.48);border-radius:.55rem;
+  background:linear-gradient(165deg,#303030,#121212);color:#fff;
+  font-size:.96rem;letter-spacing:.09em;font-weight:700;
+}
+.login-users span{display:flex}
+.login-users svg{width:1.35rem;height:1.35rem}
+.users-layer{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.82);z-index:2}
+.users-panel{max-height:92%;display:flex;flex-direction:column;animation:none}
+.users-panel .login-title{font-size:2.3rem}
+.users-list{min-height:0;overflow-y:auto;padding:.3rem}
+.users-empty{color:var(--txt-2);font-size:.9375rem;margin:.75rem 0}
+.users-row{display:flex;align-items:center;gap:.65rem}
+.users-row + .users-row{margin-top:.7rem}
+.users-row button,.users-back{border-radius:.55rem;background:var(--elev);border:1px solid var(--line-2);padding:.8rem 1rem}
+.users-select{display:flex;flex:1;flex-direction:column;min-width:0;gap:.12rem;text-align:left;font-weight:600}
+.users-select small{color:var(--txt-2);font-weight:400}
+.users-remove,.users-back{font-size:.875rem;min-width:7rem}
+.users-panel button:hover,.login-users:hover{border-color:#fff;background:#343434}
+.users-panel button:focus,.login-users:focus{box-shadow:var(--focus-glow)}
+.login--compact{--card-pad:1.65rem}
+.login--compact .login-card{padding:1.25rem var(--card-pad)}
+.login--compact .login-sub{margin-bottom:1rem}
+.login--compact .field,.login--compact .login-btn{height:3.1rem}
+@media (max-width:700px){
+  .login--fixed{
+    --side-space:calc(var(--users-w) + var(--users-gap));
+    padding-left:clamp(0px,43rem + 2 * var(--side-space) - 100vw,var(--side-space));
+  }
+  .login--fixed > .login-card{max-width:calc(100vw - var(--side-space) - 2rem)}
+  .login-users{font-size:.85rem;gap:.5rem}
+}
+@media (max-width:530px){
+  .login--fixed{padding-left:0}
+  .login--fixed > .login-card{max-width:94vw}
+  .login-users{position:static;height:auto;order:-1}
+  .login-foot{gap:.3rem}
+}
+.login--short .login-card{padding-block:.9rem}
+.login--short .login-title{font-size:2.35rem}
+.login--short .login-sub,.login--short .login-note{margin:.3rem 0}
+.login--short .login-foot,.login--short .login-msg{margin-top:.38rem}
+.login--short .login-form{gap:.55rem}
+
 .spinner{
   width:1.05rem;height:1.05rem;border-radius:50%;
   border:2px solid rgba(0,0,0,.25);border-top-color:#111;
@@ -231,9 +285,7 @@
 }
 @media (max-height:420px){
   :root{--header-h:5rem}
-  .login{padding:1rem 0}
-  .login-card{padding:1.25rem 1.65rem}
-  .login-sub{margin-bottom:1rem}
-  .field,.login-btn{height:3.1rem}
+  .loading-screen .login{padding:1rem 0}
+  .loading-screen .login-card{padding:1.25rem 1.65rem}
   .hero{padding-top:calc(var(--header-h) + .6rem);min-height:0}
 }

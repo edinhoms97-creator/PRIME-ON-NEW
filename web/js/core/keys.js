@@ -143,7 +143,7 @@ export function initKeyboard({ onEscape, onEnter } = {}) {
       // setas verticais dentro de campo de texto continuam navegando;
       // horizontais ficam para o cursor do texto.
       if (typing && (dir === 'left' || dir === 'right')) return;
-      const scope = document.querySelector('.search-overlay') || document.querySelector('.menu button')?.closest('.menu');
+      const scope = document.querySelector('.users-layer, .search-overlay') || document.querySelector('.menu button')?.closest('.menu');
       const list = candidates(scope);
       if (!list.length) return;
       const from = active && active.matches?.(SEL) ? active : null;

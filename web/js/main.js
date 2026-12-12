@@ -13,7 +13,8 @@ import { renderLogin } from './screens/login.js';
 import { dismissSplash } from './ui/brand.js';
 import { disposeGrids } from './ui/grid.js';
 import { closeMenus } from './ui/header.js';
-import { isPlayerOpen, closePlayer } from './ui/player.js';
+import { playChannel } from './ui/playback.js';
+import { isPlayerOpen, closePlayer, backPlayer } from './ui/player.js';
 import { isSearchOpen, closeSearch, openSearch } from './ui/search.js';
 import { toast } from './ui/toast.js';
 import { loadingScreen } from './ui/states.js';
@@ -61,6 +62,14 @@ function routeTo(route) {
     return;
   }
   if (route.name === 'login') return router.go('home', { replace: true });
+  // Links antigos de detalhes de TV também abrem o novo guia.
+  if (route.name === 'detalhe' && route.arg === 'live') {
+    const channel = store.catalog.live.items.find(ch => ch.id === route.arg2);
+    if (channel) {
+      router.go('tv', { replace: true });
+      return playChannel(channel);
+    }
+  }
   seedDemoHistory();
   mount(ROUTES[route.name](route));
 }
@@ -68,6 +77,8 @@ function routeTo(route) {
 function reportCache() {
   if (!store.sessionSaved || !store.cacheSaved) {
     toast('Sem espaço ou acesso ao armazenamento. Os dados podem não estar disponíveis ao reabrir.', { iconName: 'info' });
+  } else if (!store.usersSaved) {
+    toast('Não foi possível salvar o acesso neste aparelho.', { iconName: 'info' });
   } else if (store.catalog?.partial) {
     toast('Playlist parcial. Algumas seções não responderam.', { iconName: 'info' });
   }
@@ -127,10 +138,10 @@ function seedDemoHistory() {
 
 /* ------------------------------------------------------------- teclado ---- */
 function handleEscape() {
-  if (isPlayerOpen()) { closePlayer(); return true; }
+  if (isPlayerOpen()) { backPlayer(); return true; }
   if (isSearchOpen()) { closeSearch(); return true; }
   if (qs('.menu')) { closeMenus(); return true; }
-  if (!store.catalog) return false;
+  if (!store.catalog) return mounted?.dismissUsers?.() || false;
   if (router.current?.name === 'detalhe') { qs('.detail-close')?.click(); return true; }
   if (router.current?.name !== 'home') { router.go('home'); return true; }
   return false;
@@ -151,7 +162,7 @@ addEventListener('keydown', (e) => {
   }
   if ((e.key.toLowerCase() === 'i' || e.key === 'Info') && t?.matches('.ch-card')) {
     e.preventDefault();
-    router.go(`detalhe/live/${t.dataset.key.slice(5)}`);
+    t.click();
     return;
   }
   if (e.key === '/' || (e.key.length === 1 && /[a-zA-Z0-9]/.test(e.key))) {

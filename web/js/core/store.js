@@ -41,6 +41,7 @@ export const store = {
   refreshing: false,
   cacheSaved: true,
   sessionSaved: true,
+  usersSaved: true,
   _subs: new Set(),
 
   subscribe(fn) { this._subs.add(fn); return () => this._subs.delete(fn); },

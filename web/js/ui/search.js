@@ -2,7 +2,7 @@ import { store } from '../core/store.js';
 import { searchAll } from '../api/provider.js';
 import { h, icon, debounce } from '../core/dom.js';
 import { mediaGrid, disposeGrids } from './grid.js';
-import { router } from '../core/router.js';
+import { openInfo } from './playback.js';
 import { emptyState } from './states.js';
 
 let overlay = null;
@@ -32,7 +32,7 @@ export function openSearch({ initial = '' } = {}) {
       if (!res[kind].length) continue;
       body.appendChild(h('div', { class: 'search-group' },
         h('div', { class: 'search-hint' }, label, h('span', { class: 'search-count' }, String(res[kind].length))),
-        mediaGrid(kind, res[kind], item => { closeSearch(); router.go(`detalhe/${kind}/${item.id}`); })));
+        mediaGrid(kind, res[kind], item => { closeSearch(); openInfo({ kind, id: item.id }); })));
     }
   }, 160);
 

@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -146,12 +147,24 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public int apiVersion() { return 2; }
         @JavascriptInterface public String readSession() { return vault.read(); }
         @JavascriptInterface public boolean writeSession(String value) { return vault.write(value); }
+        @JavascriptInterface public String readUsers() { return vault.readUsers(); }
+        @JavascriptInterface public boolean writeUsers(String value) { return vault.writeUsers(value); }
 
         private void post(Runnable action) {
             runOnUiThread(() -> { if (foreground && !rendererLost && !isFinishing()) action.run(); });
         }
+        // Só o login fica fixo sob o teclado. A busca conserva adjustResize.
+        @SuppressWarnings("deprecation")
+        @JavascriptInterface public void setLoginMode(boolean fixed) {
+            post(() -> getWindow().setSoftInputMode(fixed
+                    ? WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+                    : WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE));
+        }
         @JavascriptInterface public void mediaStart(int id, String url, double pos, boolean live, double volume, boolean cover) {
             post(() -> player.start(id, url, pos, live, volume, cover));
+        }
+        @JavascriptInterface public void mediaBounds(int id, double left, double top, double right, double bottom) {
+            post(() -> player.bounds(id, left, top, right, bottom));
         }
         @JavascriptInterface public void mediaPlay(int id, boolean on) { post(() -> player.play(id, on)); }
         @JavascriptInterface public void mediaSeek(int id, double seconds) { post(() -> player.seek(id, seconds)); }

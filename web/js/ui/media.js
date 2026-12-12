@@ -4,14 +4,15 @@ import { h } from '../core/dom.js';
 // troca de canal cria um transporte novo; eventos atrasados são descartados.
 export function createMedia(frame, opts, notify) {
   if (opts.demo) return new DemoMedia(frame, opts, notify);
-  if (globalThis.PrimeNative?.mediaStart) return new AndroidMedia(opts, notify);
+  if (globalThis.PrimeNative?.mediaStart) return new AndroidMedia(frame, opts, notify);
   return new BrowserMedia(frame, opts, notify);
 }
 
 let nextId = 0;
 class AndroidMedia {
-  constructor(opts, notify) {
+  constructor(frame, opts, notify) {
     this.id = ++nextId;
+    this.area = frame.parentElement;
     this.opts = opts;
     this.bridge = globalThis.PrimeNative;
     window.primeMediaEvent = (id, type, position, duration, buffered, code) => {
@@ -21,12 +22,25 @@ class AndroidMedia {
   start() {
     const o = this.opts;
     this.bridge.mediaStart(this.id, o.url, o.startAt, o.kind === 'live', o.muted ? 0 : o.volume, o.cover);
+    if (o.kind === 'live' && this.bridge.mediaBounds) {
+      this.sync = () => {
+        const { left, top, right, bottom } = this.area.getBoundingClientRect();
+        if (right > left && bottom > top) this.bridge.mediaBounds(this.id,
+          left / innerWidth, top / innerHeight, right / innerWidth, bottom / innerHeight);
+      };
+      this.resize = new ResizeObserver(this.sync);
+      this.resize.observe(this.area);
+      window.addEventListener('resize', this.sync);
+      this.sync();
+    }
   }
   play(on) { this.bridge.mediaPlay(this.id, on); }
   seek(seconds) { this.bridge.mediaSeek(this.id, seconds); }
   volume(level, muted) { this.bridge.mediaVolume(this.id, muted ? 0 : level); }
   aspect(cover) { this.bridge.mediaCover(this.id, cover); }
   destroy() {
+    this.resize?.disconnect();
+    if (this.sync) window.removeEventListener('resize', this.sync);
     delete window.primeMediaEvent;
     this.bridge.mediaStop(this.id);
   }

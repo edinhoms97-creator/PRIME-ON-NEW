@@ -1,5 +1,4 @@
 import { refreshCatalog } from '../api/provider.js';
-import { brandLogo } from './brand.js';
 import { toast } from './toast.js';
 import { h, icon } from '../core/dom.js';
 import { store } from '../core/store.js';
@@ -61,7 +60,7 @@ export function renderHeader({ active = 'home', onSearch, onLogout, user } = {})
 
   return h('header', { class: 'header' },
     h('a', { class: 'brand', href: '#/home', focusable: true },
-      brandLogo(), h('span', {}, 'PRIME ON')),
+      'PRIME ON'),
     nav,
     h('div', { class: 'header-tools' }, search, bell, avatar));
 }

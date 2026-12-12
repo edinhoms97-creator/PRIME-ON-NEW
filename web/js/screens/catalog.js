@@ -35,7 +35,7 @@ export function renderCatalog(route, kind) {
       return;
     }
     main.appendChild(mediaGrid(kind, items, item => {
-      if (live) playChannel(item, items);
+      if (live) playChannel(item, items, activeCat);
       else router.go(`detalhe/${kind}/${item.id}`);
     }));
   }

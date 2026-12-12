@@ -76,16 +76,13 @@ ul{margin:0;padding:0;list-style:none}
 }
 .header.is-solid{background:rgba(9,9,9,.94);border-bottom:1px solid var(--line);backdrop-filter:blur(1.25rem)}
 
-.brand-logo{position:relative;bottom:.06em;width:1em;height:1em;border-radius:.2em;flex:none;object-fit:contain}
 .brand{
-  display:flex;align-items:center;gap:.18em;
+  display:flex;align-items:center;
   font-family:var(--f-brand);font-size:2.25rem;letter-spacing:.055em;
   line-height:1;color:#fff;white-space:nowrap;user-select:none;
   transition:opacity var(--t-fast) var(--ease);
 }
 .brand:hover{opacity:.82}
-.brand .brand-logo{width:1.11em;height:1.11em}
-.brand span{font-size:.6em;letter-spacing:.055em}
 
 .nav{display:flex;align-items:center;gap:.35rem;flex:1 1 auto;min-width:0}
 .nav a{

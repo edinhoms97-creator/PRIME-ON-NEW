@@ -9,6 +9,7 @@ await mkdir(`${root}/vendor`, { recursive: true });
 for (const path of ['assets', 'css', 'index.html']) {
   await cp(`web/${path}`, `${root}/${path}`, { recursive: true });
 }
+await cp('node_modules/xmlchars/LICENSE', `${root}/vendor/xmlchars.LICENSE.txt`);
 await cp('node_modules/hls.js/dist/hls.light.min.js', `${root}/vendor/hls.light.min.js`);
 await cp('node_modules/hls.js/LICENSE', `${root}/vendor/hls.LICENSE.txt`);
 await cp('node_modules/mpegts.js/dist/mpegts.js', `${root}/vendor/mpegts.js`);

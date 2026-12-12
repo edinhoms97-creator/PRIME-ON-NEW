@@ -1,11 +1,20 @@
 import { getProvider, keyOf } from '../api/provider.js';
-import { nowPlaying, XtreamError } from '../api/xtream.js';
+import { XtreamError } from '../api/xtream.js';
+import { router } from '../core/router.js';
 import { store, KEYS } from '../core/store.js';
 import { openPlayer } from './player.js';
 import { toast } from './toast.js';
 
 // Um único caminho de reprodução para Home, detalhe, episódio e grade.
-export function playChannel(channel, list = store.catalog.live.items) {
+export function openInfo({ kind, id }) {
+  if (kind === 'live') {
+    const channel = store.catalog.live.items.find(ch => ch.id === id);
+    if (channel) return playChannel(channel);
+  }
+  router.go(`detalhe/${kind}/${id}`);
+}
+
+export function playChannel(channel, list = store.catalog.live.items, categoryId = 'all') {
   const provider = getProvider();
   const demo = provider.kind === 'demo';
   function channelOptions(item) {
@@ -15,11 +24,10 @@ export function playChannel(channel, list = store.catalog.live.items) {
       kind: 'live', key, item, demo, title: item.name, logo: item.logo,
       subtitle: item.epg?.title ? `Agora: ${item.epg.title}` : 'Programação ao vivo',
       url, alternateUrl: demo ? null : provider.streamUrl('live', item, url.endsWith('.ts') ? 'm3u8' : 'ts'),
-      guide: demo ? null : async () => nowPlaying(await provider.epg(item.id)),
       history: { key, kind: 'live', id: item.id, title: item.name, poster: item.logo, progress: item.epg?.progress || 0 },
     };
   }
-  openPlayer({ ...channelOptions(channel), list, channelOptions });
+  openPlayer({ ...channelOptions(channel), list, categoryId, channelOptions });
 }
 
 function resumeEpisode(item) {

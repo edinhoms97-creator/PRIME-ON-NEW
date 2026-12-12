@@ -111,9 +111,9 @@ final class AppClient extends WebViewClient {
     // stream evita uma cópia extra (e um evaluateJavascript gigante) por playlist.
     private static WebResourceResponse panel(String endpoint) {
         URI target = http(endpoint);
-        if (target == null || !target.getRawPath().endsWith("/player_api.php") || target.getRawQuery() == null) {
-            return failure(400);
-        }
+        if (target == null || target.getRawQuery() == null) return failure(400);
+        boolean xml = target.getRawPath().endsWith("/xmltv.php");
+        if (!xml && !target.getRawPath().endsWith("/player_api.php")) return failure(400);
         HttpURLConnection connection = null;
         boolean streaming = false;
         try {
@@ -123,7 +123,7 @@ final class AppClient extends WebViewClient {
             connection.setUseCaches(false);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("User-Agent", USER_AGENT);
-            connection.setRequestProperty("Accept", "application/json,text/plain,*/*");
+            connection.setRequestProperty("Accept", xml ? "application/xml,text/xml,*/*" : "application/json,text/plain,*/*");
             int status = connection.getResponseCode();
             // Não encaminhar as credenciais para outro host via redirecionamento.
             if (status < 200 || status >= 300) return failure(status >= 400 && status <= 599 ? status : 400);
@@ -134,7 +134,7 @@ final class AppClient extends WebViewClient {
                 }
             };
             streaming = true;
-            return new WebResourceResponse("application/json", "UTF-8", 200, "OK", headers(), body);
+            return new WebResourceResponse(xml ? "application/xml" : "application/json", "UTF-8", 200, "OK", headers(), body);
         } catch (SocketTimeoutException timeout) {
             return failure(504);
         } catch (IOException | RuntimeException error) {

@@ -1,10 +1,13 @@
 package com.primeon.stream;
 
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.webkit.WebView;
 
 import androidx.test.core.app.ActivityScenario;
@@ -41,23 +44,35 @@ public final class PlaybackTest {
     @Test public void loginPlaybackBackAndCachedRelaunch() throws Exception {
         try (MockWebServer panel = new MockWebServer();
              InputStream source = InstrumentationRegistry.getInstrumentation().getContext()
-                     .getAssets().open("fixture.mp4")) {
+                     .getAssets().open("fixture.mp4");
+             InputStream channel = InstrumentationRegistry.getInstrumentation().getContext()
+                     .getAssets().open("fixture.ts")) {
             Buffer movie = new Buffer();
             movie.readFrom(source);
+            Buffer live = new Buffer();
+            live.readFrom(channel);
             panel.setDispatcher(new Dispatcher() {
                 @Override public MockResponse dispatch(RecordedRequest request) {
                     HttpUrl url = request.getRequestUrl();
                     String path = url.encodedPath();
-                    if (path.equals("/movie/teste/" + password + "/7.mp4")) {
+                    String stream = "/live/teste/" + password + "/8";
+                    if (path.equals(stream + ".m3u8")) {
+                        return new MockResponse().setHeader("Content-Type", "application/vnd.apple.mpegurl")
+                                .setBody("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:26\n"
+                                        + "#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:25,\n8.ts\n#EXT-X-ENDLIST\n");
+                    }
+                    boolean isLive = path.equals(stream + ".ts");
+                    if (isLive || path.equals("/movie/teste/" + password + "/7.mp4")) {
+                        Buffer file = isLive ? live : movie;
                         String range = request.getHeader("Range");
                         long start = range == null ? 0 : Long.parseLong(range.substring(6, range.indexOf('-')));
-                        if (start >= movie.size()) return new MockResponse().setResponseCode(416);
-                        MockResponse response = new MockResponse().setHeader("Content-Type", "video/mp4")
+                        if (start >= file.size()) return new MockResponse().setResponseCode(416);
+                        MockResponse response = new MockResponse().setHeader("Content-Type", isLive ? "video/mp2t" : "video/mp4")
                                 .setHeader("Accept-Ranges", "bytes");
                         if (range != null) response.setResponseCode(206).setHeader("Content-Range",
-                                "bytes " + start + "-" + (movie.size() - 1) + "/" + movie.size());
+                                "bytes " + start + "-" + (file.size() - 1) + "/" + file.size());
                         Buffer segment = new Buffer();
-                        movie.copyTo(segment, start, movie.size() - start);
+                        file.copyTo(segment, start, file.size() - start);
                         return response.setBody(segment);
                     }
                     if (!path.equals("/player_api.php") || !password.equals(url.queryParameter("password"))
@@ -67,6 +82,13 @@ public final class PlaybackTest {
                     String action = url.queryParameter("action");
                     String data = "[]";
                     if (action == null) data = "{\"user_info\":{\"auth\":1,\"status\":\"Active\"}}";
+                    if ("get_live_streams".equals(action)) data = "[{\"stream_id\":8,\"name\":\"TV local\"}]";
+                    if ("get_simple_data_table".equals(action)) {
+                        long now = System.currentTimeMillis() / 1000;
+                        data = "{\"epg_listings\":[{\"title\":\"Jornal local\",\"start_timestamp\":" + (now - 1500)
+                                + ",\"stop_timestamp\":" + (now + 300) + "},{\"title\":\"Esporte local\",\"start_timestamp\":"
+                                + (now + 300) + ",\"stop_timestamp\":" + (now + 4500) + "}]}";
+                    }
                     if ("get_vod_streams".equals(action)) data = "[{\"stream_id\":7,\"name\":\"" + TITLE
                             + "\",\"container_extension\":\"mp4\"}]";
                     if ("get_vod_info".equals(action)) data = "{\"info\":{\"plot\":\"Ficha local\"}}";
@@ -77,8 +99,10 @@ public final class PlaybackTest {
             panel.start(InetAddress.getLoopbackAddress(), 0);
             try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
                 scenario = app;
-                String ready = "!document.getElementById('splash') && document.querySelector('.brand-logo')?.naturalWidth === 256";
-                await("abertura, logo e login", ready + " && document.querySelector('.login-btn') && window.PrimeNative?.apiVersion() === 2");
+                String ready = "!document.getElementById('splash') && !document.querySelector('.brand-logo')";
+                await("abertura e login sem logo", ready + " && document.querySelector('.login-users') && window.PrimeNative?.apiVersion() === 2");
+                app.onActivity(activity -> assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING,
+                        activity.getWindow().getAttributes().softInputMode & WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST));
                 js("document.querySelectorAll('.field input').forEach((el,i) => el.value = ["
                         + JSONObject.quote(panel.url("/").toString()) + ",'teste','" + password + "'][i]);"
                         + "document.querySelector('.login-btn').click()");
@@ -114,10 +138,90 @@ public final class PlaybackTest {
                 app.recreate();
                 await("sessão, Watch List e IndexedDB após recriar a Activity", ready + " && " + loaded + " && " + added);
                 assertEquals(requests, panel.getRequestCount());
-                js("document.querySelector('.header .avatar').click(); document.querySelector('.menu-item.is-danger').click()");
-                await("logout", "document.querySelector('.login-btn') && window.PrimeNative.readSession() === ''");
+                js("document.querySelector('[data-nav=tv]').click()");
+                await("canal", "!!document.querySelector('.ch-card')");
+                js("document.querySelector('.ch-card').click()");
+                String guide = "document.querySelector('.is-preview .guide-now')?.textContent === 'Jornal local'"
+                        + " && document.querySelector('.guide-epg')?.textContent.includes('Esporte local')"
+                        + " && !document.querySelector('.player button')";
+                await("prévia e EPG", guide + " && !!document.querySelector('.player-loading.hidden')");
+                TextureView preview = checkChannel(true);
+                app.onActivity(activity -> {
+                    activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER));
+                    activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER));
+                });
+                await("player em tela cheia", "!!document.querySelector('.player-hud')");
+                assertSame(preview, checkChannel(false));
+                app.onActivity(MainActivity::onBackPressed);
+                await("voltar ao mini player", guide);
+                assertSame(preview, checkChannel(true));
+                app.onActivity(MainActivity::onBackPressed);
+                await("fechar guia", "!document.querySelector('.player') && !window.primeMediaEvent");
+                app.onActivity(activity -> {
+                    assertNull(find(activity.getWindow().getDecorView(), TextureView.class));
+                    assertFalse(activity.getSharedPreferences("primeon", 0).getAll().toString().contains(password));
+                });
+                logout();
+                app.recreate();
+                await("usuários após reabrir", ready + " && !!document.querySelector('.login-users')");
+                js("document.querySelector('.login-users').click()");
+                await("usuário salvo", "document.querySelector('.users-select')?.textContent.startsWith('teste')");
+                js("document.querySelector('.users-select').click()");
+                await("reconectar com acesso do Keystore", loaded + " && " + added);
+                logout();
+                js("document.querySelector('.login-users').click()");
+                await("remover usuário", "!!document.querySelector('.users-remove')");
+                js("document.querySelector('.users-remove').click();document.querySelector('.users-remove').click()");
+                await("lista vazia", "!!document.querySelector('.users-empty') && window.PrimeNative.readUsers() === ''");
             }
         }
+    }
+
+    private void logout() throws InterruptedException {
+        js("document.querySelector('.header .avatar').click(); document.querySelector('.menu-item.is-danger').click()");
+        await("logout", "document.querySelector('.login-btn') && window.PrimeNative.readSession() === ''");
+    }
+
+    private TextureView checkChannel(boolean preview) {
+        long until = SystemClock.elapsedRealtime() + 8000;
+        AtomicReference<TextureView> found = new AtomicReference<>();
+        int[] bounds = new int[4];
+        int white = 0;
+        while (SystemClock.elapsedRealtime() < until) {
+            scenario.onActivity(activity -> {
+                TextureView view = find(activity.getWindow().getDecorView(), TextureView.class);
+                if (view == null || !view.isAvailable() || view.getHeight() == 0) return;
+                View stage = (View) view.getParent();
+                if (Math.abs((double) view.getWidth() / view.getHeight() - 16.0 / 9) > .02) return;
+                if (preview != (view.getWidth() < stage.getWidth() * .6)) return;
+                assertTrue(view.getLeft() >= 0 && view.getTop() >= 0);
+                assertTrue(view.getRight() <= stage.getWidth() && view.getBottom() <= stage.getHeight());
+                if (preview) assertTrue(view.getLeft() > stage.getWidth() * .25 && view.getTop() > 0);
+                int[] pos = new int[2];
+                view.getLocationOnScreen(pos);
+                bounds[0] = pos[0];
+                bounds[1] = pos[1];
+                bounds[2] = view.getWidth();
+                bounds[3] = view.getHeight();
+                found.set(view);
+            });
+            if (found.get() != null) {
+                if (!preview) return found.get();
+                // Captura da janela composta, não apenas do vídeo atrás da interface.
+                Bitmap shot = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
+                assertNotNull(shot);
+                white = 0;
+                for (int x : new int[]{5, 95}) for (int y : new int[]{5, 95}) {
+                    int pixel = shot.getPixel(bounds[0] + bounds[2] * x / 100, bounds[1] + bounds[3] * y / 100);
+                    if (Color.red(pixel) > 180 && Color.green(pixel) > 180 && Color.blue(pixel) > 180) white++;
+                }
+                shot.recycle();
+                if (white == 4) return found.get();
+            }
+            SystemClock.sleep(200);
+        }
+        throw new AssertionError("TV 16:9: prévia=" + preview + ", quadro=" + java.util.Arrays.toString(bounds)
+                + ", cantos brancos=" + white);
     }
 
     private static <T extends View> T find(View root, Class<T> type) {
@@ -150,6 +254,6 @@ public final class PlaybackTest {
             if ("true".equals(js(expression))) return;
             SystemClock.sleep(150);
         }
-        fail("Tempo esgotado: " + step + ". " + js("document.querySelector('.login-msg, .err-text')?.textContent"));
+        fail("Tempo esgotado: " + step + ". " + js("document.querySelector('.login-msg:not(.hidden), .guide-status:not(:empty), .err-text')?.textContent"));
     }
 }

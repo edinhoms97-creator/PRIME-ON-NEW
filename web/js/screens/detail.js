@@ -1,11 +1,10 @@
 import { getProvider, keyOf } from '../api/provider.js';
-import { guideWindow, XtreamError, nowPlaying } from '../api/xtream.js';
-import { EPG_WINDOW } from '../core/cache.js';
+import { XtreamError } from '../api/xtream.js';
 import { h, icon, clear } from '../core/dom.js';
 import { router } from '../core/router.js';
 import { store, KEYS } from '../core/store.js';
 import { artwork } from '../ui/cards.js';
-import { playChannel, playTitle } from '../ui/playback.js';
+import { playTitle } from '../ui/playback.js';
 import { emptyState } from '../ui/states.js';
 import { toast } from '../ui/toast.js';
 
@@ -24,7 +23,6 @@ export function renderDetail({ arg: kind, arg2: id }) {
         h('span', { html: icon('back') }), 'Voltar')));
 
   if (!item) scroll.appendChild(emptyState('Este item não está mais na playlist.'));
-  else if (kind === 'live') el.__destroy = renderChannel(item, scroll, provider);
   else {
     paint(item);
     if (provider.kind !== 'demo') enrich();
@@ -151,74 +149,4 @@ function episodesBlock(item, screen) {
   return h('div', { class: 'detail-body' },
     h('div', { class: 'section-head', style: { marginTop: '1.4rem' } }, h('h2', { class: 'section-title' }, 'Episódios')),
     tabs, list);
-}
-
-function renderChannel(ch, container, provider) {
-  const current = h('span');
-  const guide = h('div', { class: 'ep-list' });
-  container.append(h('div', { class: 'detail-hero', style: { minHeight: '18rem' } },
-    h('div', { class: 'detail-bg' }),
-    h('div', { class: 'detail-info' },
-      h('div', { class: 'badge badge-live' }, h('i', { class: 'pulse' }), 'AO VIVO'),
-      h('h1', { class: 'detail-title' }, ch.name),
-      h('div', { class: 'detail-meta' }, h('span', {}, `Canal ${String(ch.num).padStart(3, '0')}`), current),
-      h('div', { class: 'detail-actions' },
-        h('button', { class: 'btn btn-primary', focusable: true, onClick: () => playChannel(ch) },
-          h('span', { html: icon('play') }), 'Assistir')))),
-  h('div', { class: 'detail-body' },
-    h('div', { class: 'detail-logo' }, artwork([ch.logo], ch.name)),
-    h('h3', { class: 'detail-label' }, 'Programação'), guide));
-
-  const clock = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  const date = new Intl.DateTimeFormat('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
-  let previous = '';
-  let busy = false;
-  function paintGuide(entries, loading = false) {
-    const now = Date.now();
-    const rows = guideWindow(entries, now);
-    const active = nowPlaying(rows, now);
-    const upcoming = rows.filter(e => e.start > now);
-    const signature = JSON.stringify([rows, upcoming.length, loading]);
-    if (signature === previous) return;
-    previous = signature;
-    const focused = guide.contains(document.activeElement) ? document.activeElement.dataset.slot : null;
-    current.textContent = active ? `Agora: ${active.title}` : '';
-    clear(guide);
-    function add(entry, label) {
-      const times = [entry.start, entry.end].filter(ms => ms && ms <= now + EPG_WINDOW).map(ms => clock.format(ms)).join(' – ');
-      guide.appendChild(h('div', { class: 'ep', focusable: true, tabindex: '0', 'data-slot': String(entry.start || 0) },
-        h('span', { class: 'ep-dur' }, [label, times].filter(Boolean).join(' · ')),
-        h('div', { class: 'ep-main' }, h('div', { class: 'ep-title' }, entry.title), h('p', { class: 'ep-desc' }, entry.desc))));
-    }
-    if (active) add(active, 'Agora');
-    let day = '';
-    for (const entry of upcoming) {
-      const next = date.format(entry.start);
-      if (day !== next) {
-        guide.appendChild(h('h4', { class: 'detail-label' }, (day ? '' : 'A seguir · ') + next));
-        day = next;
-      }
-      add(entry);
-    }
-    if (!upcoming.length) {
-      const note = active ? 'O canal não informou os próximos programas.' : 'Programação indisponível no momento.';
-      guide.appendChild(h('p', { class: 'detail-note' }, loading ? 'Consultando programação…' : note));
-    } else if (!active || rows.some(e => !e.start || !e.end) || rows[rows.length - 1].end < now + EPG_WINDOW) {
-      guide.appendChild(h('p', { class: 'detail-note' }, 'Programação parcial fornecida pelo canal.'));
-    }
-    if (focused) (guide.querySelector(`[data-slot="${focused}"]`) || guide.querySelector('.ep'))?.focus({ preventScroll: true });
-  }
-  if (provider.kind === 'demo') { paintGuide([ch.epg]); return; }
-  paintGuide(ch.epg ? [ch.epg] : [], true);
-  async function update() {
-    if (busy || document.hidden) return;
-    busy = true;
-    try {
-      const rows = await provider.epg(ch.id, true);
-      if (container.isConnected) paintGuide(rows);
-    } finally { busy = false; }
-  }
-  update();
-  const timer = setInterval(update, 60000);
-  return () => clearInterval(timer);
 }

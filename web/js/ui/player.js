@@ -1,6 +1,7 @@
 import { h, icon, clamp, clear } from '../core/dom.js';
 import { store } from '../core/store.js';
 import { createMedia } from './media.js';
+import { ChannelGuide } from './guide.js';
 
 let player = null;
 const errors = {
@@ -25,6 +26,7 @@ function control(title, image, action, cls = '') {
 class Player {
   constructor(opts) {
     this.live = opts.kind === 'live';
+    this.preview = this.live;
     this.list = opts.list || [];
     this.channelOptions = opts.channelOptions;
     this.index = this.list.findIndex(c => c.id === opts.item.id);
@@ -34,13 +36,13 @@ class Player {
     this.volume = 1;
     this.muted = false;
     this.sequence = 0;
-    this.render(opts.demo);
-    // Só os canais começam preenchendo a tela, sem esticar a imagem.
+    this.render(opts);
+    // TV começa em 16:9 sem recorte. Filmes e episódios mantêm o ajuste original.
     this.setAspect(this.live);
     this.select(opts);
   }
 
-  render(demo) {
+  render({ demo, categoryId }) {
     this.root = h('div', { class: 'player', role: 'dialog', 'aria-modal': 'true', tabindex: '-1' });
     this.frame = h('div', { class: 'player-frame' });
     this.title = h('div', { class: 'player-title truncate' });
@@ -75,16 +77,17 @@ class Player {
           this.live ? h('span', { class: 'badge badge-live' }, h('i', { class: 'pulse' }), 'AO VIVO') : null,
           demo ? h('span', { class: 'badge' }, 'DEMO') : null),
         this.title, this.subtitle),
-      h('div', { class: 'player-top-actions' }, control('Fechar (Esc)', 'close', () => this.close())));
+      h('div', { class: 'player-top-actions' }, control('Fechar (Esc)', 'close', () => this.back())));
+    this.channelButton = this.live ? h('button', {
+      class: 'pbtn channel-button', title: 'Trocar canal (↑ ↓)', onClick: () => this.zap(1),
+    }, h('span', { class: 'lbl' }, 'CANAL ▾')) : null;
     const controls = h('div', { class: 'player-controls' },
       control(this.live ? 'Canal anterior' : 'Voltar 10s', 'skipBack', () => this.skip(-1)),
       this.btnPlay,
       control(this.live ? 'Próximo canal' : 'Avançar 10s', 'skipFwd', () => this.skip(1)),
       this.live ? null : h('span', { class: 'player-times' }, this.timeNow, ' / ', this.timeTotal),
       h('div', { class: 'spacer' }),
-      this.live && this.list.length > 1 ? h('button', {
-        class: 'pbtn channel-button', title: 'Trocar canal (↑ ↓)', onClick: () => this.zap(1),
-      }, h('span', { class: 'lbl' }, 'CANAL ▾')) : null,
+      this.channelButton,
       h('div', { class: 'vol' }, this.btnMute, this.vol), this.btnAspect, this.btnFull);
     const bottom = h('div', { class: 'player-bottom' },
       this.live ? null : h('div', { class: 'seek' }, this.buffer, this.fill, this.knob, this.seek),
@@ -92,20 +95,36 @@ class Player {
     this.hud = h('div', { class: 'player-hud' }, top, bottom);
     this.errorText = h('p', { class: 'err-text' });
     this.retry = h('button', { class: 'btn btn-primary btn-sm', onClick: () => this.start() }, 'Tentar novamente');
+    this.nextButton = this.live ? h('button', { class: 'btn btn-ghost btn-sm', onClick: () => this.zap(1) }, 'Próximo canal') : null;
     this.errBox = h('div', { class: 'player-error hidden', role: 'alert' },
       h('div', { class: 'state' },
         h('div', { class: 'state-ico', html: icon('wifiOff') }),
         h('h3', {}, 'Não foi possível reproduzir'), this.errorText,
         h('div', { class: 'row gap-sm' }, this.retry,
-          this.live && this.list.length > 1 ? h('button', { class: 'btn btn-ghost btn-sm', onClick: () => this.zap(1) }, 'Próximo canal') : null,
-          h('button', { class: 'btn btn-ghost btn-sm', onClick: () => this.close() }, 'Voltar'))));
-    this.root.append(this.frame, this.spinner, this.hud, this.zapList, this.notice, this.errBox);
+          this.nextButton,
+          h('button', { class: 'btn btn-ghost btn-sm', onClick: () => this.back() }, 'Voltar'))));
+    this.controls = [this.hud, this.zapList, this.notice, this.errBox];
+    if (this.live) {
+      this.guide = new ChannelGuide(this.frame, this.spinner, {
+        categoryId,
+        select: (list, index, delayed) => {
+          this.list = list;
+          this.index = index;
+          this.select(this.channelOptions(list[index]), delayed);
+        },
+        expand: () => this.expand(), back: () => this.close(),
+        program: entry => { this.subtitle.textContent = entry?.title ? `Agora: ${entry.title}` : 'Programação ao vivo'; },
+      });
+      this.root.classList.add('is-preview');
+      this.root.appendChild(this.guide.el);
+    } else this.root.append(this.frame, this.spinner, ...this.controls);
     document.getElementById('screen').setAttribute('inert', '');
     document.documentElement.classList.add('player-open');
     document.documentElement.classList.toggle('native-player', this.native && !demo);
     document.getElementById('overlays').appendChild(this.root);
     this.root.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') this.wake(); });
     this.root.addEventListener('click', e => {
+      if (this.preview) return;
       if (!this.failed && e.composedPath().includes(this.frame)) {
         if (!this.root.classList.contains('is-idle')) this.toggle();
       }
@@ -120,26 +139,70 @@ class Player {
     document.addEventListener('fullscreenchange', this.onFullscreen);
   }
 
-  select(opts) {
+  select(opts, delayed = false) {
     this.opts = opts;
     this.saved = false;
     this.current = opts.startAt || 0;
     this.duration = this.buffered = 0;
     this.lastSave = 0;
-    this.root.setAttribute('aria-label', `Reprodutor — ${opts.title}`);
+    this.root.setAttribute('aria-label', `${this.preview ? 'Guia' : 'Reprodutor'} — ${opts.title}`);
     this.title.textContent = opts.title;
     this.subtitle.textContent = opts.subtitle || '';
-    this.start();
-    if (opts.guide) {
-      const update = async () => {
-        const epg = await opts.guide();
-        if (this.opts !== opts || this.closed) return;
-        this.subtitle.textContent = epg?.title ? `Agora: ${epg.title}` : 'Programação ao vivo';
-      };
-      clearInterval(this.guideTimer);
-      update();
-      this.guideTimer = setInterval(update, 60000);
+    if (this.live) {
+      this.channelButton.classList.toggle('hidden', this.list.length < 2);
+      this.nextButton.classList.toggle('hidden', this.list.length < 2);
+      this.guide.setChannel(this.list, this.index);
     }
+    clearTimeout(this.channelTimer);
+    const launch = () => {
+      this.channelTimer = null;
+      if (this.closed || document.hidden) return this.close();
+      this.guide?.load();
+      this.start();
+    };
+    if (delayed) {
+      // Não abrir uma conexão para cada linha ao segurar a seta no controle.
+      this.release();
+      this.failed = this.playing = false;
+      this.errBox.classList.add('hidden');
+      this.hud.classList.remove('hidden');
+      this.waiting(true);
+      this.channelTimer = setTimeout(launch, 260);
+    } else launch();
+  }
+
+  expand() {
+    if (!this.preview || this.closed) return;
+    this.preview = false;
+    this.root.classList.remove('is-preview');
+    this.root.setAttribute('aria-label', `Reprodutor — ${this.opts.title}`);
+    this.root.append(...this.controls);
+    this.media?.sync?.();
+    this.media?.volume?.(this.volume, this.muted);
+    if (this.failed) this.retry.focus({ preventScroll: true });
+    else {
+      this.root.focus({ preventScroll: true });
+      if (this.media && !this.playing) this.toggle();
+      this.wake();
+    }
+  }
+
+  back() {
+    if (!this.live || this.preview) return this.close();
+    this.preview = true;
+    this.exitFullscreen();
+    this.media?.volume?.(this.volume, true);
+    clearTimeout(this.idleTimer);
+    clearTimeout(this.zapTimer);
+    this.root.classList.remove('is-idle', 'is-zapping');
+    this.root.classList.add('is-preview');
+    this.root.setAttribute('aria-label', `Guia — ${this.opts.title}`);
+    this.controls.forEach(node => node.remove());
+    this.guide.focus(this.guide.channels);
+    this.guide.updateClock();
+    this.media?.sync?.();
+    if (!this.channelTimer) this.guide.load();
+    if (this.media && !this.playing) this.toggle();
   }
 
   start(alternate = false) {
@@ -149,7 +212,8 @@ class Player {
     this.failed = this.ended = this.scrubbing = false;
     this.hud.classList.remove('hidden');
     this.errBox.classList.add('hidden');
-    this.root.focus({ preventScroll: true });
+    if (this.live) this.guide.status.textContent = '';
+    if (!this.preview) this.root.focus({ preventScroll: true });
     this.setPlaying(true);
     this.paintTime();
     this.waiting(true);
@@ -157,7 +221,7 @@ class Player {
     if (!url && !this.opts.demo) return this.fail('stream');
     try {
       this.media = createMedia(this.frame, {
-        ...this.opts, url, startAt: this.current, volume: this.volume, muted: this.muted, cover: this.cover,
+        ...this.opts, url, startAt: this.current, volume: this.volume, muted: this.preview || this.muted, cover: this.cover,
       }, event => {
         if (sequence === this.sequence && !this.closed) this.onMedia(event);
       });
@@ -215,7 +279,8 @@ class Player {
     this.hud.classList.add('hidden');
     this.errBox.classList.remove('hidden');
     this.errorText.textContent = errors[code] || errors.stream;
-    this.retry.focus({ preventScroll: true });
+    if (this.live) this.guide.status.textContent = 'Transmissão indisponível.';
+    if (!this.preview) this.retry.focus({ preventScroll: true });
   }
 
   release() {
@@ -234,6 +299,7 @@ class Player {
   }
 
   toggle() {
+    if (this.channelTimer) return;
     if (this.failed) return this.start();
     if (this.ended) this.seekTo(0);
     this.setPlaying(!this.playing);
@@ -284,13 +350,14 @@ class Player {
   setAspect(cover) {
     this.cover = cover;
     this.media?.aspect?.(cover);
-    this.root.classList.toggle('is-cover', cover);
+    this.root.classList.toggle(this.live ? 'is-wide' : 'is-cover', cover);
     this.btnAspect.setAttribute('aria-pressed', String(cover));
   }
 
   aspect() {
     this.setAspect(!this.cover);
-    this.showNotice(this.cover ? 'Preencher tela (com corte)' : 'Ajustar à tela (sem corte)');
+    const fill = this.live ? 'Preencher em 16:9 (sem corte)' : 'Preencher tela (com corte)';
+    this.showNotice(this.cover ? fill : 'Ajustar à tela (sem corte)');
   }
 
   async fullscreen() {
@@ -327,7 +394,7 @@ class Player {
   }
 
   wake() {
-    if (this.closed) return;
+    if (this.closed || this.preview) return;
     this.root.classList.remove('is-idle');
     clearTimeout(this.idleTimer);
     if (this.playing) this.idleTimer = setTimeout(() => {
@@ -349,9 +416,11 @@ class Player {
     e.stopPropagation(); // não acionar a grade que está atrás do player
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
+    if (k === 'MediaStop') return this.close();
+    if (['Escape', 'Backspace', 'GoBack', 'BrowserBack'].includes(k)) return this.back();
+    if (this.preview) return this.guide.key(k, e.shiftKey);
     this.wake();
     const active = document.activeElement;
-    if (k === 'Escape' || k === 'Backspace' || k === 'MediaStop') return this.close();
     if (k === 'Tab' || k === 'ContextMenu') return this.moveFocus(e.shiftKey ? -1 : 1);
     if (k === 'Enter' && active?.tagName === 'BUTTON' && this.root.contains(active)) return active.click();
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
@@ -375,6 +444,15 @@ class Player {
     if (k.toLowerCase() === 'f') this.fullscreen();
   }
 
+  exitFullscreen() {
+    if (document.fullscreenElement === this.root) document.exitFullscreen().catch(() => {});
+    if (this.native && !this.full) {
+      globalThis.PrimeNative.setFullscreen(true);
+      this.full = true;
+      this.btnFull.innerHTML = icon('exitFull');
+    }
+  }
+
   close() {
     if (this.closed) return;
     this.closed = true;
@@ -383,11 +461,11 @@ class Player {
     clearTimeout(this.idleTimer);
     clearTimeout(this.zapTimer);
     clearTimeout(this.noticeTimer);
-    clearInterval(this.guideTimer);
+    clearTimeout(this.channelTimer);
+    this.guide?.destroy();
     document.removeEventListener('keydown', this.onKey, true);
     document.removeEventListener('fullscreenchange', this.onFullscreen);
-    if (document.fullscreenElement === this.root) document.exitFullscreen().catch(() => {});
-    if (this.native && !this.full) globalThis.PrimeNative.setFullscreen(true);
+    this.exitFullscreen();
     document.documentElement.classList.remove('native-player', 'player-open');
     this.root.remove();
     document.getElementById('screen').removeAttribute('inert');
@@ -399,14 +477,17 @@ class Player {
 
 export function openPlayer(opts) {
   closePlayer();
+  if (document.hidden) return;
   player = new Player(opts);
 }
 
+export function backPlayer() { player?.back(); }
 export function closePlayer() { player?.close(); }
 export const isPlayerOpen = () => !!player;
 
 window.primeSuspend = closePlayer;
 window.addEventListener('pagehide', closePlayer);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && player?.playing) player.toggle();
+  if (document.hidden && player?.preview) closePlayer();
+  else if (document.hidden && player?.playing) player.toggle();
 });

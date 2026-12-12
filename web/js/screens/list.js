@@ -4,6 +4,7 @@ import { router } from '../core/router.js';
 import { store } from '../core/store.js';
 import { histCard, tileCard } from '../ui/cards.js';
 import { mediaGrid, disposeGrids } from '../ui/grid.js';
+import { openInfo } from '../ui/playback.js';
 import { buildScreen, attachScrollHeader } from '../ui/shell.js';
 import { emptyState } from '../ui/states.js';
 
@@ -50,8 +51,7 @@ export function renderRail(route) {
   const title = history ? (channels ? 'CANAIS' : 'HISTÓRICO') : (series ? 'SÉRIES EM ALTA' : 'FILMES EM ALTA');
   const items = history ? (channels ? store.channelHistory : store.history) : store.catalog.trending[series ? 'series' : 'vod'];
   const card = history ? histCard : tileCard;
-  const onOpen = item => router.go(`detalhe/${item.kind}/${item.id}`);
-  const grid = h('div', { class: 'grid' }, items.map(item => card(item, { onOpen })));
+  const grid = h('div', { class: 'grid' }, items.map(item => card(item, { onOpen: openInfo })));
   const main = h('div', { class: 'catalog-main', style: { paddingLeft: 'var(--shell-x)' } },
     h('div', { class: 'catalog-head' }, h('div', { class: 'catalog-title' }, title)),
     items.length ? grid : emptyState('Ainda não há itens nesta seção.'));
