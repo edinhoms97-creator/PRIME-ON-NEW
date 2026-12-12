@@ -113,7 +113,7 @@ jobs:
           if [ -e build/device.log ]; then
             head -12 build/device.log | cut -c 1-260 | sed 's/^/::error::/'
           fi
-          if [ -e build/device-build.log ]; then tail -45 build/device-build.log | cut -c 1-260 | sed 's/^/::error::/'; fi
+          if [ -e build/device-build.log ]; then tail -60 build/device-build.log | tac | head -10 | cut -c 1-260 | sed 's/^/::error::/'; fi
 
   legacy:
     name: Keystore e instalação no Android 5.0
@@ -134,7 +134,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
       - run: npm ci
       - run: sudo chown "$USER" /dev/kvm
-      - run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee build/legacy-build.log
+      - run: |
+          mkdir -p build
+          set -o pipefail
+          ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee build/legacy-build.log
       - name: Instalar e testar Keystore do Android 5.0
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
@@ -152,4 +155,4 @@ jobs:
         if: failure()
         run: |
           if [ -e build/legacy-device.log ]; then head -20 build/legacy-device.log | cut -c 1-260 | sed 's/^/::error::/'; fi
-          if [ -e build/legacy-build.log ]; then tail -45 build/legacy-build.log | cut -c 1-260 | sed 's/^/::error::/'; fi
+          if [ -e build/legacy-build.log ]; then tail -60 build/legacy-build.log | tac | head -10 | cut -c 1-260 | sed 's/^/::error::/'; fi

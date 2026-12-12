@@ -226,7 +226,7 @@ test('Controle na ficha não pula abas de temporada, acompanha os episódios e p
   }
   await press('Enter');
   await expect(page.locator('.player-sub')).toContainText('S02E08');
-  await press('Escape');
+  await leavePlayer(page);
   await expect(episodes.last()).toBeFocused();
   for (let i = 0; i < 8; i++) await press('ArrowUp');
   await expect(tabs.last()).toBeFocused();
@@ -403,7 +403,7 @@ test('rotação, seleção por controle, detalhes e reprodução de demonstraç�
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('.seek-times span').first()).toHaveText('00:20');
-  await page.keyboard.press('Escape');
+  await leavePlayer(page);
   await expect(page.locator('.player')).toHaveCount(0);
   await page.locator('.detail-close').click();
   await expect(page.locator('.hist-card').first()).toHaveAttribute('data-key', 'live:1');
@@ -1603,7 +1603,7 @@ test('guia por controle: categoria, EPG, mesma transmissão e retorno ao card e 
   await expect(page.locator('.player-title')).toHaveText('SPORTV');
   await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ChannelUp' })));
   await expect(page.locator('.player-title')).toHaveText('ESPN');
-  await page.keyboard.press('Escape');
+  await leavePlayer(page);
   await expect(guide.locator('.guide-name')).toHaveText('ESPN');
   await expect(guide.locator('.guide-channels')).toBeFocused();
   await page.keyboard.press('Escape');
@@ -1670,11 +1670,15 @@ test.describe('Toque no guia de TV', () => {
     await player.locator('.player-frame').tap({ position: { x: 250, y: 320 } });
     await expect(player).not.toHaveClass(/is-idle/);
     await player.locator('.player-frame').tap({ position: { x: 250, y: 320 } });
+    await expect(player).toHaveClass(/is-idle/);
     await expect(button).toHaveAttribute('aria-label', 'Pausar');
+    await player.locator('.player-frame').tap({ position: { x: 250, y: 320 } });
     await button.tap();
     await expect(button).toHaveAttribute('aria-label', 'Reproduzir');
     await player.locator('.player-frame').tap({ position: { x: 250, y: 320 } });
+    await expect(player).toHaveClass(/is-idle/);
     await expect(button).toHaveAttribute('aria-label', 'Reproduzir');
+    await player.locator('.player-frame').tap({ position: { x: 250, y: 320 } });
     await button.tap();
     await expect(button).toHaveAttribute('aria-label', 'Pausar');
   });
@@ -1771,7 +1775,7 @@ test('filme HLS: seleciona uma variante real, troca de áudio e ativa/desativa W
   await expect.poll(() => el.evaluate(v => Array.from(v.textTracks).every(t => t.mode !== 'showing'))).toBe(true);
   await page.locator('.quality-button').click();
   await page.locator('.pmenu-option').filter({ hasText: 'Automática' }).click();
-  await page.keyboard.press('Escape');
+  await leavePlayer(page);
   await expect(el).toHaveCount(0);
 });
 

@@ -110,7 +110,11 @@ class Player {
     document.documentElement.classList.toggle('native-player', this.native && !demo);
     document.getElementById('overlays').appendChild(this.root);
     this.root.addEventListener('click', e => {
-      if (this.preview || this.menu.type || e.target.closest('button, input, .pmenu-layer, .player-epg, .player-error, .seek-times')) return this.wake();
+      if (e.target.closest('.guide-channel')) return; // o toque que expandiu a prévia não oculta o HUD
+      // Um botão pode substituir seu SVG durante o próprio click. Usar o
+      // caminho original do evento, não closest() no nó já removido.
+      const controls = 'button, input, .pmenu-layer, .player-epg, .player-error, .seek-times';
+      if (this.preview || this.menu.type || e.composedPath().some(n => n instanceof Element && n.matches(controls))) return this.wake();
       if (this.root.classList.contains('is-idle')) this.wake();
       else this.hideControls();
     });
