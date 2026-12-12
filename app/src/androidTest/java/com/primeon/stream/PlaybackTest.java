@@ -58,14 +58,9 @@ public final class PlaybackTest {
             }
             assertEquals("true", js("document.querySelector('a.login-qr')?.href === 'https://wa.link/dlcvup'"));
             JSONArray center = new JSONArray(js("(() => { const r = document.querySelector('.login-qr-code').getBoundingClientRect();"
-                    + "return [(r.left+r.right)/(2*innerWidth), (r.top+r.bottom)/(2*innerHeight)] })()"));
-            int[] point = new int[2];
-            app.onActivity(activity -> {
-                WebView web = find(activity.getWindow().getDecorView(), WebView.class);
-                web.getLocationOnScreen(point);
-                point[0] += (int) (center.optDouble(0) * web.getWidth());
-                point[1] += (int) (center.optDouble(1) * web.getHeight());
-            });
+                    + "const x = (r.left+r.right)/2, y = (r.top+r.bottom)/2;"
+                    + "return [x/innerWidth, y/innerHeight, !!document.elementFromPoint(x,y)?.closest('a.login-qr')] })()"));
+            assertTrue("QR Code fora da área de toque", center.getBoolean(2));
             // Interceptar a Intent antes de abrir qualquer aplicativo ou acessar a rede.
             Instrumentation runner = InstrumentationRegistry.getInstrumentation();
             IntentFilter link = new IntentFilter(Intent.ACTION_VIEW);
@@ -74,12 +69,19 @@ public final class PlaybackTest {
             link.addDataPath("/dlcvup", PatternMatcher.PATTERN_LITERAL);
             Instrumentation.ActivityMonitor monitor = runner.addMonitor(link, null, true);
             try {
+                // Coordenadas locais do WebView: não injetar eventos em janelas do sistema.
                 long now = SystemClock.uptimeMillis();
                 for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
-                    MotionEvent event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, point[0], point[1], 0);
-                    event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-                    runner.sendPointerSync(event);
-                    event.recycle();
+                    app.onActivity(activity -> {
+                        WebView web = find(activity.getWindow().getDecorView(), WebView.class);
+                        float x = (float) (center.optDouble(0) * web.getWidth());
+                        float y = (float) (center.optDouble(1) * web.getHeight());
+                        MotionEvent event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, x, y, 0);
+                        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                        try { assertTrue("WebView recusou o toque", web.dispatchTouchEvent(event)); }
+                        finally { event.recycle(); }
+                    });
+                    if (action == MotionEvent.ACTION_DOWN) SystemClock.sleep(60);
                 }
                 while (monitor.getHits() == 0 && SystemClock.uptimeMillis() - now < 5000) SystemClock.sleep(100);
                 assertEquals("Toque no QR Code deve abrir o link externo", 1, monitor.getHits());
