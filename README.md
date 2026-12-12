@@ -1,23 +1,27 @@
-# PRIME ON 1.2.2
+# PRIME ON 1.2.3
 
 Player Xtream Codes para Android e Android TV, com a mesma interface disponível para teste no navegador. O aplicativo não fornece assinaturas, canais ou conteúdo de terceiros. Use uma conta e mídia autorizadas.
 
 ## Instalar e começar
 
-1. **[Baixar PRIME ON 1.2.2 — APK release assinado (4,16 MB)](./downloads/PRIME-ON-1.2.2-release.apk?raw=true)**. Para Android 5.0 ou mais recente, com Android System WebView 76 ou superior. Alguns aparelhos antigos não oferecem essa atualização. Não é necessário extrair o APK.
-2. **Pode atualizar diretamente as releases 1.1.2 a 1.2.1 deste repositório**, preservando a sessão e os dados locais. Se já instalou um APK de outra assinatura, leia a seção abaixo antes de continuar. A versão de teste `.debug` pode permanecer instalada.
-3. Abra o APK no dispositivo ou use `adb install -r PRIME-ON-1.2.2-release.apk`. Confira a versão em **Informações do app** no Android. A tela de login foi preservada, inclusive o texto da versão anterior no rodapé.
+1. **[Baixar PRIME ON 1.2.3 — APK release assinado (4,16 MB)](./downloads/PRIME-ON-1.2.3-release.apk?raw=true)**. Para Android 5.0 ou mais recente, com Android System WebView 76 ou superior. Alguns aparelhos antigos não oferecem essa atualização. Não é necessário extrair o APK.
+2. **Pode atualizar diretamente as releases 1.1.2 a 1.2.2 deste repositório**, preservando a sessão e os dados locais. Se já instalou um APK de outra assinatura, leia a seção abaixo antes de continuar. A versão de teste `.debug` pode permanecer instalada.
+3. Abra o APK no dispositivo ou use `adb install -r PRIME-ON-1.2.3-release.apk`. Confira a versão em **Informações do app** no Android. A tela de login foi preservada, inclusive o texto da versão anterior no rodapé.
 4. Na tela **Xtream Codes**, informe o host ou a URL base do painel, usuário e senha nos campos separados. São aceitos porta, subpasta e o sufixo `player_api.php` ou `get.php`. Sem esquema, o app tenta HTTPS. Use o endereço final do servidor: a API não encaminha credenciais em redirecionamentos.
 5. Sem uma conta, use **Entrar em modo demonstração**. O catálogo é local e a reprodução é simulada e identificada como **DEMO**. Para trocar de conta, abra **Perfil → Sair da conta**. À esquerda do login, abra **USUÁRIOS** e selecione um acesso para reconectar. Para apagar um acesso, escolha **Remover → Confirmar**.
 
 ### Assinatura
 
-- A release 1.2.2 (código 15) usa `com.primeon.stream` e o mesmo certificado das releases 1.1.2 a 1.2.1. A instalação por cima do 1.0.0 original ou da versão 1.3.0 assinada com outra chave **não é compatível**. Desinstalar uma versão incompatível apaga seus dados locais, inclusive sessão, favoritos e histórico. Tenha os dados de acesso em mãos.
-- SHA-256 do **arquivo**: `833d6dbb5afac852a45993b25bf3096356a7577437b18ef1492d7d1ff5779079`.
-- Para conferir, execute `apksigner verify --verbose --print-certs PRIME-ON-1.2.2-release.apk`. A impressão digital SHA-256 do **certificado** da release é `e6c76d513fcb7ec12164422ca1f53b8f2c47beac739597ec31670cab82804f0e`. Não é o hash do arquivo. Atualizações dessa instalação devem manter a mesma chave de distribuição.
+- A release 1.2.3 (código 16) usa `com.primeon.stream` e o mesmo certificado das releases 1.1.2 a 1.2.2. A instalação por cima do 1.0.0 original ou da versão 1.3.0 assinada com outra chave **não é compatível**. Desinstalar uma versão incompatível apaga seus dados locais, inclusive sessão, favoritos e histórico. Tenha os dados de acesso em mãos.
+- SHA-256 do **arquivo**: `6fa7f78babc32140cd25e42f2b8185ff8c38a0d3405597564f018aad067ca10f`.
+- Para conferir, execute `apksigner verify --verbose --print-certs PRIME-ON-1.2.3-release.apk`. A impressão digital SHA-256 do **certificado** da release é `e6c76d513fcb7ec12164422ca1f53b8f2c47beac739597ec31670cab82804f0e`. Não é o hash do arquivo. Atualizações dessa instalação devem manter a mesma chave de distribuição.
 - Os testes usam `com.primeon.stream.debug`, outra instalação com dados próprios. O [workflow Android](.github/workflows/android.yml) valida a compilação da variante release **sem a chave privada** e publica apenas o artefato de teste `PRIME-ON-Android-debug`.
 
 ## O que mudou
+
+A **1.2.3** ajusta apenas o carregamento das logos dos canais no APK, inclusive endereços HTTP e respostas de imagem com cabeçalhos genéricos.
+
+### Compatibilidade e player da 1.2.2
 
 A **1.2.2** amplia o mínimo para Android 5.0. O WebView precisa ser atualizado para a versão 76 ou superior; se não for possível, o aplicativo informa essa limitação na abertura. A reprodução e os codecs dependem do aparelho e do provedor. No Android 5, o decoder não oferece a opção de velocidade.
 

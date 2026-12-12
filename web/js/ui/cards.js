@@ -3,12 +3,19 @@ import { store } from '../core/store.js';
 import { toast } from './toast.js';
 
 /** Não deixar o ícone de imagem quebrada ou duplicar texto sobre a arte. */
-export function artwork(sources, alt = '', eager = false) {
+export function artwork(sources, alt = '', eager = false, channel = false) {
   const choices = [...new Set(sources.filter(Boolean))];
   if (!choices.length) return null;
   const node = h('img', { alt, loading: eager ? 'eager' : 'lazy', decoding: 'async' });
   const next = () => {
-    if (choices.length) node.src = choices.shift();
+    if (choices.length) {
+      const src = choices.shift();
+      // A origem virtual entrega somente logos remotas pelo cliente nativo.
+      // Na web e na demonstração os endereços continuam inalterados.
+      node.src = channel && globalThis.PrimeNative?.apiVersion?.() === 2 && /^https?:\/\//i.test(src)
+        && !src.startsWith(location.origin + '/')
+        ? `/channel-logo?src=${encodeURIComponent(src.split('#')[0])}` : src;
+    }
     else { node.parentElement?.classList.add('no-art'); node.remove(); }
   };
   node.addEventListener('error', next);
@@ -18,9 +25,9 @@ export function artwork(sources, alt = '', eager = false) {
 
 // A mesma arte no carrossel e na grade. A próxima URL só é solicitada se
 // a anterior falhar; todas vêm do próprio item já normalizado na playlist.
-function cardArt(item, label, saved) {
+function cardArt(item, label, saved, channel = false) {
   return artwork([item.logo, item.poster, ...(item.otherImages || []),
-    item.backdrop, ...(item.altBackdrops || []), saved], label);
+    item.backdrop, ...(item.altBackdrops || []), saved], label, false, channel);
 }
 
 function updateWatchButton(btn, key, on) {
@@ -56,7 +63,7 @@ function watchButton(key) {
 
 export function channelCard(ch, { onOpen }) {
   const key = `live:${ch.id}`;
-  const logo = cardArt(ch, ch.name);
+  const logo = cardArt(ch, ch.name, null, true);
   const initials = ch.name.replace(/[^A-Za-zÀ-Ú0-9 ]/g, '').trim().slice(0, 3).toUpperCase();
   return h('button', {
     class: 'ch-card', focusable: true, ...cardKey(key), 'aria-label': `Assistir ${ch.name}`,
@@ -95,7 +102,7 @@ export function tileCard(item, { onOpen }) {
     class: `tile-card ${item.kind === 'live' ? 'is-logo' : ''}`,
     focusable: true, ...cardKey(item.key), title: item.title, onClick: () => onOpen(item),
   },
-    h('div', { class: 'tile' }, cardArt(item, item.title),
+    h('div', { class: 'tile' }, cardArt(item, item.title, null, item.kind === 'live'),
       h('span', { class: 'missing-art', html: icon(item.kind === 'live' ? 'tv' : 'film') })),
     h('span', { class: 'tile-label truncate' }, item.title),
     watchButton(item.key));
@@ -112,7 +119,7 @@ export function histCard(entry, { onOpen }) {
     focusable: true, ...cardKey(entry.key), title: entry.title, onClick: () => onOpen(entry),
   },
     h('div', { class: 'hist' },
-      cardArt(channel || entry, entry.title, entry.poster),
+      cardArt(channel || entry, entry.title, entry.poster, entry.kind === 'live'),
       h('div', { class: 'hist-bar' }, h('i', { style: { width: `${pct}%` } }))),
     h('div', { class: 'hist-label' }, h('b', {}, entry.title), h('span', {}, label)));
 }

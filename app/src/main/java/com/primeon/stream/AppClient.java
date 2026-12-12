@@ -16,6 +16,7 @@ import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PushbackInputStream;
 import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URI;
@@ -90,6 +91,7 @@ final class AppClient extends WebViewClient {
         String path = uri.getPath();
         if (path == null || path.contains("..") || path.contains("\\")) return failure(400);
         if (request.isForMainFrame() && !"/index.html".equals(path)) return failure(403);
+        if ("/channel-logo".equals(path)) return channelLogo(uri.getQueryParameter("src"));
         if ("/xtream-api".equals(path)) return panel(header(request, "X-Prime-Endpoint"));
         if ("/wallpaper-api".equals(path)) {
             URI target = wallpaperLookup(header(request, "X-Prime-Catalog"));
@@ -148,6 +150,77 @@ final class AppClient extends WebViewClient {
                 && uri.getQuery() != null && uri.getQuery().matches(
                 "format=json&query=SELECT DISTINCT \\?imdb WHERE \\{ \\?film wdt:P4947 \"[1-9][0-9]{0,9}\"; wdt:P345 \\?imdb \\} LIMIT 2")) return uri;
         return null;
+    }
+
+    // Logos podem ser HTTP, sem extensão ou vir com cabeçalhos genéricos em
+    // WebViews antigos. Buscar fora do WebView evita bloqueio de mixed content
+    // sem permitir scripts ou navegação remota na origem que tem a ponte.
+    private static WebResourceResponse channelLogo(String address) {
+        URI target = http(address);
+        for (int redirects = 0; target != null && redirects <= 3; redirects++) {
+            HttpURLConnection connection = null;
+            boolean streaming = false;
+            try {
+                connection = (HttpURLConnection) target.toURL().openConnection();
+                connection.setConnectTimeout(7000);
+                connection.setReadTimeout(10000);
+                connection.setUseCaches(false);
+                connection.setInstanceFollowRedirects(false);
+                connection.setRequestProperty("User-Agent", USER_AGENT);
+                connection.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
+                int status = connection.getResponseCode();
+                if (status >= 300 && status < 400 && redirects < 3) {
+                    String location = connection.getHeaderField("Location");
+                    target = location == null ? null : http(target.resolve(location).toString());
+                    continue;
+                }
+                if (status != 200) return failure(404);
+                long length = connection.getContentLength();
+                if (length > 12L * 1024 * 1024) return failure(413);
+                String type = connection.getContentType();
+                type = type == null ? "" : type.split(";", 2)[0].trim().toLowerCase(java.util.Locale.ROOT);
+                PushbackInputStream image = new PushbackInputStream(connection.getInputStream(), 16);
+                byte[] prefix = new byte[16];
+                int used = 0, n;
+                while (used < prefix.length && (n = image.read(prefix, used, prefix.length - used)) > 0) used += n;
+                if (used > 0) image.unread(prefix, 0, used);
+                // Alguns painéis retornam application/octet-stream para a logo.
+                if (!type.startsWith("image/")) {
+                    if (used >= 8 && (prefix[0] & 255) == 0x89 && prefix[1] == 'P' && prefix[2] == 'N' && prefix[3] == 'G') type = "image/png";
+                    else if (used >= 3 && (prefix[0] & 255) == 0xff && (prefix[1] & 255) == 0xd8 && (prefix[2] & 255) == 0xff) type = "image/jpeg";
+                    else if (used >= 6 && prefix[0] == 'G' && prefix[1] == 'I' && prefix[2] == 'F') type = "image/gif";
+                    else if (used >= 12 && prefix[0] == 'R' && prefix[1] == 'I' && prefix[2] == 'F' && prefix[3] == 'F'
+                            && prefix[8] == 'W' && prefix[9] == 'E' && prefix[10] == 'B' && prefix[11] == 'P') type = "image/webp";
+                    else { image.close(); return failure(404); }
+                }
+                final HttpURLConnection source = connection;
+                InputStream body = new FilterInputStream(image) {
+                    private long remaining = 12L * 1024 * 1024;
+                    @Override public int read() throws IOException {
+                        if (remaining <= 0) return -1;
+                        int value = super.read();
+                        if (value >= 0) remaining--;
+                        return value;
+                    }
+                    @Override public int read(byte[] data, int off, int len) throws IOException {
+                        if (remaining <= 0) return -1;
+                        int count = in.read(data, off, (int) Math.min(len, remaining));
+                        if (count > 0) remaining -= count;
+                        return count;
+                    }
+                    @Override public void close() throws IOException {
+                        try { super.close(); } finally { source.disconnect(); }
+                    }
+                };
+                streaming = true;
+                return new WebResourceResponse(type, null, 200, "OK", headers(), body);
+            } catch (IOException | RuntimeException error) {
+                return failure(502);
+            } finally {
+                if (!streaming && connection != null) connection.disconnect();
+            }
+        }
+        return failure(404);
     }
 
     private static WebResourceResponse panel(String endpoint) {

@@ -18,7 +18,7 @@ export function range(entry, now) {
 }
 
 function logo(ch) {
-  return h('span', { class: 'guide-logo' }, artwork([ch.logo, ...(ch.otherImages || [])]), h('span', {}, ch.name.slice(0, 3)));
+  return h('span', { class: 'guide-logo' }, artwork([ch.logo, ...(ch.otherImages || [])], '', false, true), h('span', {}, ch.name.slice(0, 3)));
 }
 
 /** Guia e tela cheia compartilham o mesmo quadro, inclusive no WebView.

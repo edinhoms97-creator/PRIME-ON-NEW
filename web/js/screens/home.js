@@ -154,7 +154,7 @@ function heroBanner(featured) {
     // Contas sem filmes conservam o atalho original de série ou TV.
     const live = selected.kind === 'live';
     clear(media).classList.toggle('hero-live', live && !!selected.logo);
-    if (live) media.appendChild(artwork([selected.logo, './assets/img/hero.jpg'], '', true));
+    if (live) media.appendChild(artwork([selected.logo, './assets/img/hero.jpg'], '', true, true));
     activate(slide);
     const details = live ? null : provider.detail(selected.kind, selected.id);
     if (!live) showBackdrop(media, provider, selected, details, signal);
