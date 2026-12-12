@@ -20,6 +20,8 @@ import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
+import android.content.Context;
 import android.webkit.WebView;
 
 import androidx.test.core.app.ActivityScenario;
@@ -298,6 +300,11 @@ public final class PlaybackTest {
         long begin = SystemClock.elapsedRealtime();
         scenario.onActivity(activity -> {
             WebView web = find(activity.getWindow().getDecorView(), WebView.class);
+            // O login foca o campo URL; o teclado do emulador pode manter
+            // outra janela em foco. Fechá-lo antes de observar a camada de TV.
+            ((InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE))
+                    .hideSoftInputFromWindow(web.getWindowToken(), 0);
+            web.clearFocus();
             ViewGroup root = (ViewGroup) web.getParent();
             TvSplash art = new TvSplash(activity);
             splash.set(art);
