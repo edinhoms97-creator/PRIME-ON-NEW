@@ -152,6 +152,7 @@ test('rotação, seleção por controle, detalhes e reprodução de demonstraç�
   await expect(page.locator('.hero-title')).toHaveText('O CONFRONTO');
   await page.getByText('Mais informações').click();
   await expect(page.locator('.detail-title')).toHaveText('O CONFRONTO');
+  await expect(page.locator('.detail-bg img')).toHaveAttribute('src', /hist-2\.jpg$/);
   await page.locator('.detail-close').click();
   await page.locator('.tile-card[data-key="series:201"]').click();
   await expect(page.locator('.detail-title')).toHaveText('CIDADE ESCURA');
@@ -212,6 +213,7 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
     window.mediaLog = [];
     window.areas = [];
     window.volumes = [];
+    window.aspects = [];
     window.PrimeNative = {
       apiVersion: () => 2,
       mediaStart(id, url, startAt, live, volume, cover) {
@@ -220,7 +222,8 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
       },
       mediaBounds(id, ...area) { window.areas.push([id, ...area]); },
       mediaVolume(id, level) { window.volumes.push([id, level]); },
-      mediaPlay() {}, mediaCover() {}, mediaSeek() {}, setFullscreen() {},
+      mediaPlay() {}, mediaCover(id, fill) { window.aspects.push([id, fill]); }, mediaSeek() {}, setFullscreen() {},
+      setLiveFill(fill) { window.edgeToEdge = fill; },
       mediaStop(id) { window.mediaLog.push({ stop: id }); },
     };
   });
@@ -253,18 +256,20 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
   await page.keyboard.press('Enter');
   await expect(page.locator('.player-title')).toHaveText('Canal 8');
   expect(await page.evaluate(() => window.areas.at(-1))).toEqual([videoId, 0, 0, 1, 1]);
+  expect(await page.evaluate(() => [window.aspects.at(-1), window.edgeToEdge])).toEqual([[videoId, true], true]);
   expect(await page.evaluate(() => window.volumes)).toEqual([]); // sem alternar mudo ao expandir
   expect((await log()).at(-1).id).toBe(videoId);
   await page.keyboard.press('a');
+  expect(await page.evaluate(() => [window.aspects.at(-1), window.edgeToEdge])).toEqual([[videoId, false], false]);
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('.player-title')).toHaveText('Canal 9');
-  expect((await log()).at(-1)).toMatchObject({ path: '/live/teste/simulado/20.m3u8', cover: true });
+  expect((await log()).at(-1)).toMatchObject({ path: '/live/teste/simulado/20.m3u8', cover: false });
   await page.keyboard.press('a');
   await page.keyboard.press('ArrowUp');
   expect((await log()).at(-1).path).toBe('/live/teste/simulado/19.m3u8');
   const emitError = () => page.evaluate(() => window.primeMediaEvent(window.mediaLog.at(-1).id, 'error', 0, 0, 0, 'network'));
   await emitError();
-  expect((await log()).at(-1)).toMatchObject({ path: '/live/teste/simulado/19.ts', cover: false });
+  expect((await log()).at(-1)).toMatchObject({ path: '/live/teste/simulado/19.ts', cover: true });
   await emitError();
   await expect(page.locator('.err-text')).toBeVisible();
   await page.getByText('Tentar novamente').click();
@@ -274,12 +279,14 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
   await page.evaluate(() => window.primeBack());
   await expect(page.locator('.player.is-preview .guide-epg')).toBeVisible();
   expect(await page.evaluate(() => window.volumes.at(-1))).toEqual([retry, 0.4]);
+  expect(await page.evaluate(() => [window.aspects.at(-1), window.edgeToEdge])).toEqual([[retry, false], false]);
   expect((await log()).at(-1).id).toBe(retry);
   await page.keyboard.press('ArrowDown');
-  await expect.poll(async () => (await log()).at(-1)).toMatchObject({ live: true, volume: 0.4 });
+  await expect.poll(async () => (await log()).at(-1)).toMatchObject({ live: true, volume: 0.4, cover: false });
   const changed = (await log()).at(-1).id;
   expect(changed).not.toBe(retry);
   await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => window.aspects.at(-1))).toEqual([changed, true]);
   await page.locator('.vol button').click();
   await page.evaluate(() => window.primeBack());
   await page.keyboard.press('ArrowDown');
@@ -342,29 +349,31 @@ test('vídeo real da Home: proporção, play, pause, volume, aspecto e liberaç�
   expect(await page.evaluate(() => [window.lastVideo.paused, window.lastVideo.hasAttribute('src')])).toEqual([true, false]);
 });
 
-// Ler as marcas da transmissão 4:3 nos cantos do sinal, não nos cantos
-// da tela. As barras externas ficam pretas até o usuário pedir Preencher.
+// O sinal tem marcas brancas nos quatro cantos. Elas devem alcançar as
+// bordas físicas em Preencher e as bordas do vídeo em Ajustar e na prévia.
 async function checkCorners(video, proportional = true) {
   const { width, height } = await video.boundingBox();
   const image = await video.screenshot();
   const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-vf', 'scale=160:90', '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'], { input: image });
   expect(pixels.length).toBe(160 * 90);
-  const ratio = proportional ? (4 / 3) / (width / height) : 1;
+  const ratio = proportional ? await video.evaluate(v => v.videoWidth / v.videoHeight) / (width / height) : 1;
   const x = Math.floor(80 - 72 * Math.min(1, ratio));
   const y = Math.floor(45 - 40.5 * Math.min(1, 1 / ratio));
   for (const col of [x, 159 - x]) for (const row of [y, 89 - y]) {
     expect(pixels[160 * row + col]).toBeGreaterThan(190);
     if (x > 12) expect(pixels[160 * row + 5]).toBeLessThan(70);
+    if (y > 7) expect(pixels[160 * 3 + col]).toBeLessThan(70);
+    if (!proportional) expect(pixels[160 * (row < 45 ? 2 : 87) + (col < 80 ? 2 : 157)]).toBeGreaterThan(185);
   }
   expect(pixels[160 * 45 + 80]).toBeLessThan(70);
 }
 
-for (const format of ['m3u8', 'ts']) {
-  test(`TV real em ${format} usando o transporte empacotado`, async ({ page }) => {
+for (const [format, w, h] of [['m3u8', 160, 120], ['ts', 160, 120], ['m3u8', 320, 180]]) {
+  test(`TV real em ${format} ${w}×${h} usando o transporte empacotado`, async ({ page }) => {
     const supported = await page.evaluate(() => MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E, mp4a.40.2"'));
     test.skip(!supported, 'Chromium sem suporte a H.264/AAC');
-    const signal = 'color=c=black:s=160x120:r=15' + [[0, 0], [0, 108], [144, 0], [144, 108]]
-      .map(([x, y]) => `,drawbox=x=${x}:y=${y}:w=16:h=12:c=white:t=fill`).join('');
+    const signal = `color=c=black:s=${w}x${h}:r=15` + [[0, 0], [0, 9], [9, 0], [9, 9]]
+      .map(([x, y]) => `,drawbox=x=${x * w / 10}:y=${y * h / 10}:w=${w / 10}:h=${h / 10}:c=white:t=fill`).join('');
     const segment = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', signal, '-f', 'lavfi', '-i', 'sine=frequency=300', '-t', '10', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '15', '-c:a', 'aac', '-f', 'mpegts', 'pipe:1']);
     const catalog = data();
     catalog.get_series = catalog.get_vod_streams = [];
@@ -384,7 +393,7 @@ for (const format of ['m3u8', 'ts']) {
     const video = page.locator('video');
     await expect.poll(() => video.evaluate(v => v.currentTime)).toBeGreaterThan(0);
     const initial = await video.evaluate(v => { window.initial = v; return [v.videoWidth, v.videoHeight, v.muted, v.volume]; });
-    expect(initial).toEqual([160, 120, false, 1]);
+    expect(initial).toEqual([w, h, false, 1]);
     await expect.poll(() => video.evaluate(v => v.webkitAudioDecodedByteCount)).toBeGreaterThan(0);
     await expect(video).toHaveCSS('object-fit', 'contain');
     await expect(page.locator('.guide-epg')).toContainText('Jornal do dia');
@@ -394,19 +403,26 @@ for (const format of ['m3u8', 'ts']) {
     await video.click();
     expect(await video.evaluate(v => v === window.initial && !v.paused && !v.muted)).toBe(true);
     await page.locator('.vol input').fill('0.55');
-    await page.addStyleTag({ content: '.player-hud{visibility:hidden}' });
-    for (const [width, height] of [[960, 432], [800, 600], [1280, 720]]) {
+    // Conferir o vídeo composto com os controles visíveis, inclusive em 20:9.
+    for (const [width, height] of [[w === 320 ? 2400 : 960, w === 320 ? 1080 : 432], [800, 600], [1280, 720]]) {
       await page.setViewportSize({ width, height });
       expect(await video.boundingBox()).toEqual({ x: 0, y: 0, width, height });
-      await expect(video).toHaveCSS('object-fit', 'contain');
-      await checkCorners(video);
+      await expect(video).toHaveCSS('object-fit', 'fill');
+      await checkCorners(video, false);
     }
     await page.keyboard.press('a');
-    await expect(video).toHaveCSS('object-fit', 'fill');
-    await checkCorners(video, false);
-    await page.keyboard.press('a');
     await expect(video).toHaveCSS('object-fit', 'contain');
+    await expect(page.locator('.player-notice')).toContainText('Proporção original');
+    await page.addStyleTag({ content: '.player-hud{visibility:hidden}' });
+    await checkCorners(video);
     await page.keyboard.press('Escape');
+    await expect(video).toHaveCSS('object-fit', 'contain');
+    await page.keyboard.press('Enter');
+    await expect(video).toHaveCSS('object-fit', 'contain'); // opção mantida ao reexpandir
+    await page.keyboard.press('a');
+    await expect(video).toHaveCSS('object-fit', 'fill');
+    await page.keyboard.press('Escape');
+    await expect(video).toHaveCSS('object-fit', 'contain');
     await checkCorners(video);
     await expect(page.locator('.guide-epg')).toBeVisible();
     expect(await video.evaluate(v => v === window.initial && !v.paused && !v.muted && v.volume === 0.55)).toBe(true);
@@ -416,6 +432,53 @@ for (const format of ['m3u8', 'ts']) {
     await expect(page.locator('video')).toHaveCount(0);
   });
 }
+
+test('HUD da TV deixa livres o letreiro, a logo e a identificação inferior do sinal', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    window.PrimeNative = {
+      apiVersion: () => 2, mediaCover() {}, mediaStop() {},
+      mediaStart(id) { window.primeMediaEvent(id, 'playing', 0, 0, 0, ''); },
+    };
+  });
+  const catalog = data();
+  catalog.get_series = catalog.get_vod_streams = [];
+  catalog.get_live_streams[0].name = 'ANIMAL PLANET HD';
+  catalog.get_short_epg.epg_listings[0].title = 'Dra. Dee: Veterinária do Alasca';
+  await login(page, catalog, true);
+  await page.locator('.hero-actions .btn-primary').click();
+  await page.locator('.guide-screen').click();
+  await expect(page.locator('.player-title')).toHaveText('ANIMAL PLANET HD');
+  await expect(page.locator('.player-sub')).toContainText('Dra. Dee');
+  for (const [width, height] of [[854, 384], [2400, 1080], [1920, 1080], [1280, 720], [720, 320], [640, 360], [568, 264]]) {
+    await page.setViewportSize({ width, height });
+    const overlap = await page.evaluate(() => {
+      // Coordenadas normalizadas no sinal 16:9, sem as faixas da captura original.
+      const reserved = [[0, 0, .30, .20], [.81, 0, 1, .21], [.10, .77, .286, .895],
+        [0, .80, .15, 1], [.85, .80, 1, 1]];
+      const bad = [];
+      for (const node of document.querySelectorAll('.player-info, .player-hud button, .player-hud input')) {
+        if (!node.offsetWidth) continue;
+        const box = node.getBoundingClientRect();
+        if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) bad.push('fora da tela');
+        const ink = (node.querySelector('svg') || node).getBoundingClientRect();
+        if (reserved.some(([x, y, r, b]) => ink.left < r * innerWidth && ink.top < b * innerHeight &&
+            ink.right > x * innerWidth && ink.bottom > y * innerHeight)) bad.push(node.title || node.className);
+      }
+      return bad;
+    });
+    expect(overlap, `${width}×${height}`).toEqual([]);
+  }
+  await page.evaluate(() => {
+    document.querySelector('.player-title').textContent = 'Nome do canal '.repeat(15);
+    document.querySelector('.player-sub').textContent = 'Programa '.repeat(25);
+  });
+  const info = await page.locator('.player-info').boundingBox();
+  const close = await page.locator('.player-top-actions').boundingBox();
+  expect(info.x + info.width).toBeLessThan(close.x);
+  await page.locator('.player-top-actions button').click();
+  await expect(page.locator('.guide-screen')).toBeVisible();
+});
 
 test('Ver tudo por seção da Home e favoritos com controle remoto', async ({ page }) => {
   await page.goto(`${origin}/index.html?demo=1`);
@@ -555,13 +618,77 @@ test('Hero nunca exibe capa: usa o ID do filme, encaixa o wallpaper e descarta o
   await expect(page.locator('.hero-title')).toHaveText('Segundo');
   await page.getByText('Mais informações').click();
   await expect(page.locator('.detail-title')).toHaveText('Segundo');
+  await expect(page.locator('.detail-bg img')).toHaveAttribute('src', wallpaper);
   await expect(page.locator('.detail-poster img')).toHaveAttribute('src', poster);
+});
+
+test('Hero e ficha de Chick Flick: imagem horizontal em movie_image, cache ao navegar e capa só no card', async ({ page }) => {
+  const catalog = data();
+  const name = 'Chick Flick [Lançamento]';
+  const poster = `${origin}/assets/img/poster-o-confronto.jpg`;
+  const scene = 'https://panel.test/cena.jpg';
+  catalog.get_vod_streams[0] = { stream_id: 3, name, stream_icon: poster, year: 2023 };
+  catalog.get_vod_info = { info: { cover_big: poster, backdrop_path: [poster], movie_image: scene, plot: 'Ficha completa.' } };
+  const external = [];
+  page.on('request', req => { if (!['app.test', 'panel.test'].includes(new URL(req.url()).hostname)) external.push(req.url()); });
+  let loads = 0;
+  await page.route(scene, route => {
+    loads++;
+    return route.fulfill({ body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#777"/></svg>',
+      contentType: 'image/svg+xml', headers: { 'cache-control': 'no-store' } });
+  });
+  const calls = await login(page, catalog);
+  const hero = page.locator('.hero-media img');
+  await expect(hero).toHaveAttribute('src', scene);
+  await expect(hero).toHaveCSS('object-fit', 'contain');
+  await expect(page.locator('.hero-title')).toHaveText(name);
+  await expect(page.locator('.tile-card[data-key="vod:3"] .tile img')).toHaveAttribute('src', poster);
+  await hero.evaluate(image => { window.scene = image; });
+  await page.getByText('Mais informações').click();
+  await expect(page.locator('.detail-plot')).toHaveText('Ficha completa.');
+  await expect(page.locator('.detail-bg img')).toHaveAttribute('src', scene);
+  expect(await page.locator('.detail-bg img').evaluate(i => i === window.scene)).toBe(true);
+  await expect(page.locator('.detail-poster img')).toHaveAttribute('src', poster);
+  await page.locator('.detail-close').click();
+  await expect(page.locator('.hero-plot')).toHaveText('Ficha completa.');
+  await expect(hero).toHaveAttribute('src', scene);
+  expect(await hero.evaluate(i => i === window.scene)).toBe(true);
+  expect(loads).toBe(1);
+  expect(calls.filter(a => a === 'get_vod_info')).toHaveLength(1);
+  expect(external).toEqual([]);
+});
+
+test('Hero: a arte final da ficha substitui a da lista mesmo com URL repetida em outro campo', async ({ page }) => {
+  const catalog = data();
+  const first = `${origin}/assets/img/hist-1.jpg`;
+  const final = `${origin}/assets/img/hist-2.jpg`;
+  catalog.get_vod_streams[0] = { stream_id: 3, name: 'A Minha História Já Fala Por Mim', backdrop_path: [first] };
+  const gate = Promise.withResolvers();
+  catalog.get_vod_info = gate.promise;
+  const calls = await login(page, catalog);
+  const hero = page.locator('.hero-media img');
+  try { await expect(hero).toHaveAttribute('src', first); }
+  finally { gate.resolve({ info: { backdrop_path: [final], movie_image: final, plot: 'Sinopse da ficha' } }); }
+  await expect(hero).toHaveAttribute('src', final);
+  await page.getByText('Mais informações').click();
+  await expect(page.locator('.detail-bg img')).toHaveAttribute('src', final);
+  await page.locator('.detail-close').click();
+  await expect(page.locator('.hero-plot')).toHaveText('Sinopse da ficha');
+  await expect(hero).toHaveAttribute('src', final);
+  expect(calls.filter(a => a === 'get_vod_info')).toHaveLength(1);
+  // Uma playlist renovada pode reutilizar o mesmo stream_id em outro filme.
+  catalog.get_vod_streams[0] = { stream_id: 3, name: 'Outro título' };
+  catalog.get_vod_info = { info: { backdrop_path: first, plot: 'Novo filme.' } };
+  await page.locator('.header .avatar').click();
+  await page.getByText('Atualizar playlist', { exact: true }).click();
+  await expect(page.locator('.hero-title')).toHaveText('Outro título');
+  await expect(hero).toHaveAttribute('src', first);
 });
 
 test('Hero na ponte Android: ignora falso backdrop vertical, busca pelo nome e ano sem dados Xtream e reaproveita o ID', async ({ page }) => {
   await page.addInitScript(() => { window.PrimeNative = { apiVersion: () => 2 }; });
   const catalog = data();
-  catalog.get_vod_streams[0].name = 'Encanto da Manhã [Lançamento]';
+  catalog.get_vod_streams[0].name = 'Encanto da Manhã [Lançamento] (DUAL ÁUDIO) - 4K HDR';
   catalog.get_vod_streams[0].stream_icon = `${origin}/assets/img/poster-ultimo-suspiro.jpg`;
   catalog.get_vod_info.info.backdrop_path = [`${origin}/assets/img/poster-o-confronto.jpg`];
   const lookups = [];
@@ -581,6 +708,10 @@ test('Hero na ponte Android: ignora falso backdrop vertical, busca pelo nome e a
   await expect(image).toHaveCSS('object-fit', 'contain');
   await expect(page.locator('.hero-title')).toHaveText(catalog.get_vod_streams[0].name);
   await expect(page.locator('.tile-card[data-key="vod:3"] .tile img')).toHaveAttribute('src', catalog.get_vod_streams[0].stream_icon);
+  await page.getByText('Mais informações').click();
+  await expect(page.locator('.detail-bg img')).toHaveAttribute('src', wallpaper);
+  await page.locator('.detail-close').click();
+  await expect(image).toHaveAttribute('src', wallpaper);
   await page.reload();
   await expect(image).toHaveAttribute('src', wallpaper);
   expect(lookups).toEqual([['https://v3-cinemeta.strem.io/catalog/movie/top/search=Encanto%20da%20Manh%C3%A3.json', undefined, undefined]]);
@@ -606,6 +737,7 @@ test('Hero sem correspondência segura não usa a capa nem arte de outro filme; 
   await expect(page.locator('.hero-plot')).toHaveText('Uma sinopse completa.');
   await page.getByText('Mais informações').click();
   await expect(page.locator('.detail-poster img')).toHaveAttribute('src', cover);
+  await expect(page.locator('.detail-bg img')).toHaveCount(0);
 });
 
 test('Hero não bloqueia em uma ficha lenta e dá prioridade ao wallpaper válido do próprio painel', async ({ page }) => {
@@ -721,7 +853,7 @@ test('segurar Enter alterna uma vez, mesmo com repetição, e o toque curto cont
   await expect(channel.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.player')).toHaveCount(0);
   await page.keyboard.press('Enter');
-  await expect(page.locator('.player.is-preview:not(.is-wide)')).toBeVisible();
+  await expect(page.locator('.player.is-preview:not(.is-fill)')).toBeVisible();
   await page.keyboard.press('Escape');
   await go(page, 'home');
   await expect(page.locator('.hero-actions .btn-primary')).toBeFocused();

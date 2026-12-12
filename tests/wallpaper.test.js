@@ -80,3 +80,29 @@ test('reconhece pelo ID um resultado em outro idioma, sem substituir por uma cor
   ] } : { results: { bindings: [] } }));
   assert.equal(await find({ title: 'Horizonte', tmdbId: '999', year: '2025' }), 'tt1010002');
 });
+
+test('Chick Flick: busca só o nome, preserva o ano e considera o título local e os nomes alternativos', async t => {
+  const request = t.mock.method(globalThis, 'fetch', async url => Response.json({ metas: url === search + 'Chick%20Flick.json' ? [
+    { type: 'movie', title: 'Chick Flick', id: 'tt1811111', year: 2007 },
+    { type: 'movie', name: 'Nome internacional', imdbId: 'tt1822222', aliases: ['Chick Flick'], releaseInfo: '2023' },
+  ] : [] }));
+  for (const title of ['Chick Flick [LANÇAMENTO]', 'Chick Flick (2023) [FULL HD] [DUB/LEG]',
+    '4K | Chick Flick - WEB-DL 1080p Dual Áudio', 'Chick Flick - 2023 [4K] (Dublado) H.265',
+    'Chick Flick (FULL HD DUB) {Lançamento} | PT-BR', 'Chick Flick [2023] UHD - HDR10+']) {
+    const year = title.includes('2023') ? undefined : 2023;
+    assert.equal(await find({ title, year }), 'tt1822222', title);
+  }
+  assert.equal(request.mock.callCount(), 6);
+  assert.equal(await find({ title: 'Nome diferente', listTitle: 'Chick Flick [Lançamento]', year: 2023 }), 'tt1822222');
+  assert.equal(request.mock.callCount(), 8);
+  assert.equal(await find({ title: 'Chick Flick', year: 2022 }), '');
+});
+
+test('não descarta números do nome nem aceita um identificador de filme conflitante', async t => {
+  const request = t.mock.method(globalThis, 'fetch', async url => Response.json(url.startsWith(search) ? { metas: [
+    { name: 'Filme 2049', id: 'tt1555555', tmdb_id: 22, year: 2017 },
+  ] } : { results: { bindings: [] } }));
+  assert.equal(await find({ title: 'Filme 2049 (2017) - 4K HDR', tmdbId: '44' }), '');
+  assert.equal(request.mock.calls[1].arguments[0], search + 'Filme%202049.json');
+  assert.equal(await find({ title: 'Filme 2049 (2017) - 4K HDR' }), 'tt1555555');
+});

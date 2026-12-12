@@ -148,9 +148,10 @@ test('Hero tem as artes alternativas da ficha e de movie_data sem mudar o pôste
   const film = await client.vodInfo(3);
   assert.equal(film.poster, client.image('/capa.jpg'));
   assert.equal(film.backdrop, client.image('/capa.jpg'));
-  // Campos de capa/ícone não são candidatas a wallpaper, mesmo quando a
-  // ficha e movie_data contêm capas diferentes.
+  // Manter separadas as imagens ambíguas: só concorrem depois dos fundos
+  // explícitos e ainda precisam ser validadas pelas dimensões.
   assert.deepEqual(film.altBackdrops, [client.image('/cena.jpg')]);
+  assert.deepEqual(film.otherImages, ['/horizontal.jpg', '/mini.jpg'].map(x => client.image(x)));
 });
 
 test('EPG aceita listas diretas e aninhadas, Base64, relógio IANA e datas absolutas', async t => {
@@ -239,4 +240,43 @@ test('wallpapers da lista e da ficha, IDs públicos e nomes originais de painéi
   assert.equal(movie.imdbId, 'tt7654321');
   assert.equal(movie.backdrop, undefined);
   assert.equal(movie.altBackdrops, undefined);
+});
+
+test('ficha em texto e movie_data em lista: preserva a ordem das fontes e não usa artes autenticadas', async t => {
+  const client = make();
+  t.mock.method(client, 'request', async () => ({
+    info: JSON.stringify({
+      name: 'Chick Flick [Lançamento]', imdb_link: 'https://www.imdb.com/title/tt1234567/',
+      cover_big: '/capa.jpg', movie_image: '/panorâmica.jpg',
+      backdropPath: JSON.stringify([{ path: '/cena.jpg' }, { image: '/outra.jpg' }]),
+      fanart: 'https://cdn.test/a.jpg?a=1&amp;password=invalida',
+    }),
+    movie_data: [{ backdrop_url: '/base.jpg', cover_big: '/capa.jpg', container_extension: 'mkv' }],
+    images: { background: { url: 'https://cdn.test/bg.jpg?a=1&amp;b=2' } },
+    stream_icon: 'https://user@panel.test/image.jpg',
+  }));
+  const film = await client.vodInfo('1');
+  assert.equal(film.title, 'Chick Flick [Lançamento]');
+  assert.equal(film.ext, 'mkv');
+  assert.equal(film.imdbId, 'tt1234567');
+  assert.deepEqual([film.backdrop, ...film.altBackdrops],
+    ['/cena.jpg', '/outra.jpg', '/base.jpg', 'https://cdn.test/bg.jpg?a=1&b=2'].map(src => client.image(src)));
+  assert.equal(film.poster, client.image('/capa.jpg'));
+  assert.deepEqual(film.otherImages, [client.image('/panorâmica.jpg')]);
+});
+
+test('fichas de filme planas e com índice numérico não perdem a imagem e o identificador público', async t => {
+  const client = make();
+  const row = { original_title: 'Chick Flick', backdrop_path: ['/cinema.jpg'], kinopoisk_url: 'https://www.themoviedb.org/movie/123-abc' };
+  const request = t.mock.method(client, 'request');
+  for (const shape of [row, [row], { info: { 0: row } }, { movie_data: JSON.stringify(row) }]) {
+    request.mock.mockImplementation(async () => shape);
+    const film = await client.vodInfo('3');
+    assert.equal(film.backdrop, client.image('/cinema.jpg'));
+    assert.equal(film.originalTitle, row.original_title);
+    assert.equal(film.tmdbId, '123');
+  }
+  for (const kinopoisk_url of ['123', 'https://outro.test/movie/123', 'https://www.themoviedb.org/tv/123']) {
+    assert.equal(client.metadata({ kinopoisk_url }).tmdbId, undefined);
+  }
 });

@@ -3,6 +3,7 @@ import { XtreamError } from '../api/xtream.js';
 import { h, icon, clear } from '../core/dom.js';
 import { router } from '../core/router.js';
 import { store, KEYS } from '../core/store.js';
+import { showBackdrop } from '../ui/backdrop.js';
 import { artwork } from '../ui/cards.js';
 import { playTitle } from '../ui/playback.js';
 import { emptyState } from '../ui/states.js';
@@ -12,6 +13,12 @@ export function renderDetail({ arg: kind, arg2: id }) {
   const provider = getProvider();
   const item = store.catalog[kind]?.items?.find(row => row.id === id);
   const scroll = h('div', { class: 'detail-scroll' });
+  // Somente os filmes do Hero compartilham o fundo. As outras fichas não
+  // passam a consultar o catálogo de imagens ao serem abertas.
+  const feature = kind === 'vod' && store.catalog.featured.find(row => row.kind === kind && row.id === id);
+  const shared = feature && (provider.kind === 'xtream' || feature.backdrop);
+  const backdrop = shared ? h('div', { class: 'detail-bg' }) : null;
+  let art;
   const back = () => {
     if (router.previous && history.length > 1) history.back();
     else router.go('home', { replace: true });
@@ -26,15 +33,26 @@ export function renderDetail({ arg: kind, arg2: id }) {
   else {
     paint(item);
     if (provider.kind !== 'demo') enrich();
+    else showArt();
   }
   requestAnimationFrame(() => el.querySelector('.detail-actions .btn')?.focus({ preventScroll: true }));
   return el;
+
+  function showArt(details) {
+    if (!backdrop) return;
+    art?.abort();
+    art = new AbortController();
+    el.__destroy = () => art.abort();
+    showBackdrop(backdrop, provider, feature, details, art.signal);
+  }
 
   async function enrich() {
     const note = h('div', { class: 'detail-body detail-note' }, kind === 'series' ? 'Carregando episódios…' : 'Carregando ficha técnica…');
     scroll.appendChild(note);
     try {
-      const full = await provider.detail(kind, id);
+      const details = provider.detail(kind, id);
+      showArt(details);
+      const full = await details;
       if (el.isConnected) paint(full);
     } catch (error) {
       if (!el.isConnected) return;
@@ -50,7 +68,7 @@ export function renderDetail({ arg: kind, arg2: id }) {
   function paint(data) {
     const focused = [...scroll.querySelectorAll('.detail-actions button')].indexOf(document.activeElement);
     clear(scroll);
-    scroll.appendChild(titleHero(kind, data, el));
+    scroll.appendChild(titleHero(kind, data, el, backdrop));
     if (kind === 'series') {
       if (data.episodes?.length) scroll.appendChild(episodesBlock(data, el));
     } else {
@@ -77,10 +95,10 @@ function watchButton(key) {
   return button;
 }
 
-function titleHero(kind, item, screen) {
+function titleHero(kind, item, screen, backdrop) {
   const seasons = item.seasons?.length;
   return h('div', { class: 'detail-hero' },
-    h('div', { class: 'detail-bg' }, artwork([item.backdrop, item.poster, './assets/img/hero.jpg'], '', true)),
+    backdrop || h('div', { class: 'detail-bg' }, artwork([item.backdrop, item.poster, './assets/img/hero.jpg'], '', true)),
     h('div', { class: 'detail-poster' }, artwork([item.poster, item.backdrop], item.title, true)),
     h('div', { class: 'detail-info' },
       h('div', { class: 'badge badge-outline', style: { marginBottom: '.4rem' } }, kind === 'series' ? 'SÉRIE' : 'FILME'),

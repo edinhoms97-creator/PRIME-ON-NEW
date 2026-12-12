@@ -266,13 +266,76 @@ test('a busca externa isola a conta, não retransmite nomes privados nem memoriz
   const lookup = movie => provider.wallpaper({ kind: 'vod', id: '7', ...movie }, new AbortController().signal);
   assert.equal(await lookup({ title: session.username, originalTitle: `Item ${session.password}` }), '');
   assert.equal(await lookup({ title: 'painel.test' }), '');
+  assert.equal(await lookup({ listTitle: `${session.username.toUpperCase()} [Lançamento]`,
+    originalTitle: `HD | ${session.password.toUpperCase()}`, title: 'painel.test [4K]' }), '');
   assert.equal(await lookup({ title: 'Canal', kind: 'live' }), '');
   assert.equal(calls.length, 7);
+  const short = new XtreamProvider(account('AB'));
+  await short.load();
   const response = t.mock.method(globalThis, 'fetch', async () => { throw new Error('sem rede'); });
+  assert.equal(await short.wallpaper({ id: '7', kind: 'vod', title: 'AB - 2023 [LANÇAMENTO]' }, new AbortController().signal), '');
+  assert.equal(response.mock.callCount(), 0);
   const movie = { title: 'Luzes', year: '2025' };
   await assert.rejects(lookup(movie));
   response.mock.mockImplementation(async () => Response.json({ metas: [{ name: 'Luzes', year: 2025, id: 'tt1000123' }] }));
   assert.equal(await lookup(movie), 'https://images.metahub.space/background/medium/tt1000123/img');
   assert.equal(await lookup(movie), 'https://images.metahub.space/background/medium/tt1000123/img');
   assert.equal(response.mock.callCount(), 2);
+});
+
+test('correção da 1.1.5: renova apenas a ficha acessada e reaproveita a busca sem etiquetas por filme e ano', async t => {
+  const { data, calls } = panel(t);
+  const session = account('cache-wallpapers');
+  const previous = new XtreamProvider(session);
+  await previous.load();
+  await previous.cache.write('vod:7', { plot: 'Anterior', poster: 'https://img.test/capa.jpg' }, Date.now(), 'wallpaper-1');
+  data.get_vod_info.info = { plot: 'Atual', name: 'Chick Flick [LANÇAMENTO]', year: 2023,
+    cover_big: 'https://img.test/capa.jpg', movie_image: 'https://img.test/cena.jpg' };
+  const provider = new XtreamProvider(session);
+  await provider.load({ restore: true });
+  const info = await provider.detail('vod', '7');
+  assert.deepEqual(info.otherImages, ['https://img.test/cena.jpg']);
+  assert.equal((await provider.detail('vod', '7')).plot, 'Atual');
+  assert.deepEqual(calls.slice(7), ['get_vod_info']);
+  const search = t.mock.method(globalThis, 'fetch', async () => Response.json({ metas: [
+    { name: 'Chick Flick', id: 'tt1234507', year: 2023 }, { name: 'Chick Flick', id: 'tt1234508', year: 1990 },
+  ] }));
+  const lookup = changes => provider.wallpaper({ ...info, kind: 'vod', ...changes }, new AbortController().signal);
+  const src = await lookup({});
+  assert.match(src, /tt1234507/);
+  assert.equal(await lookup({ title: 'Chick Flick [HD] - Dublado' }), src);
+  assert.equal(search.mock.callCount(), 1);
+  assert.match(await lookup({ year: '1990' }), /tt1234508/);
+  assert.equal(search.mock.callCount(), 2);
+  await lookup({ id: '8' });
+  assert.equal(search.mock.callCount(), 3);
+});
+
+test('Hero: o mesmo stream_id em outra playlist não herda uma ficha antiga nem uma resposta em trânsito', async t => {
+  const { data } = panel(t);
+  const provider = new XtreamProvider(account('catalogos'));
+  await provider.load();
+  const requested = Promise.withResolvers();
+  const old = Promise.withResolvers();
+  const query = t.mock.method(provider.client, 'vodInfo', async () => {
+    requested.resolve();
+    return old.promise;
+  });
+  const before = provider.detail('vod', '7');
+  await requested.promise;
+  data.get_vod_streams[0].name = 'Segundo filme [4K]';
+  await provider.refresh();
+  query.mock.mockImplementation(async () => ({ backdrop: 'nova.jpg' }));
+  try { assert.equal((await provider.detail('vod', '7')).backdrop, 'nova.jpg'); }
+  finally { old.resolve({ backdrop: 'antiga.jpg' }); }
+  await before;
+  assert.equal((await provider.detail('vod', '7')).backdrop, 'nova.jpg');
+  assert.equal(query.mock.callCount(), 2);
+  query.mock.mockImplementation(async () => { throw new Error('sem ficha'); });
+  data.get_vod_streams[0].name = 'Segundo filme [Lançamento]';
+  await provider.refresh();
+  assert.equal((await provider.detail('vod', '7')).backdrop, 'nova.jpg'); // mesmo título, outra etiqueta
+  data.get_vod_streams[0].name = 'Terceiro filme';
+  await provider.refresh();
+  await assert.rejects(provider.detail('vod', '7'), /sem ficha/);
 });

@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
@@ -23,6 +24,8 @@ public final class MainActivity extends Activity {
     private NativePlayer player;
     private SessionVault vault;
     private boolean fullscreen = true;
+    private boolean liveFill;
+    private int originalCutout;
     private boolean foreground;
     private boolean rendererLost;
     private boolean quickAccess;
@@ -74,6 +77,7 @@ public final class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "PrimeNative");
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
+        if (Build.VERSION.SDK_INT >= 28) originalCutout = getWindow().getAttributes().layoutInDisplayCutoutMode;
         applySystemBars(true);
         web.loadUrl(AppClient.START);
         web.requestFocus();
@@ -87,6 +91,21 @@ public final class MainActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 : View.SYSTEM_UI_FLAG_VISIBLE);
+        updateCutout();
+    }
+
+    // Em celulares deitados o recorte da câmera pode reservar uma faixa preta
+    // mesmo com as barras ocultas. Só o canal expandido usa essa área extra.
+    private void updateCutout() {
+        if (Build.VERSION.SDK_INT < 28) return;
+        WindowManager.LayoutParams params = getWindow().getAttributes();
+        int mode = originalCutout;
+        if (liveFill && fullscreen) mode = Build.VERSION.SDK_INT >= 30
+                ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        if (params.layoutInDisplayCutoutMode == mode) return;
+        params.layoutInDisplayCutoutMode = mode;
+        getWindow().setAttributes(params);
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
@@ -134,6 +153,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         foreground = false;
+        liveFill = false;
+        updateCutout();
         // Mesmo se o JS estiver ocupado/encerrado, o áudio para de imediato.
         player.release();
         if (!rendererLost) {
@@ -185,6 +206,9 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void mediaVolume(int id, double level) { post(() -> player.volume(id, level)); }
         @JavascriptInterface public void mediaCover(int id, boolean cover) { post(() -> player.cover(id, cover)); }
         @JavascriptInterface public void mediaStop(int id) { post(() -> player.stop(id)); }
+        @JavascriptInterface public void setLiveFill(boolean value) {
+            post(() -> { liveFill = value; updateCutout(); });
+        }
         @JavascriptInterface public void setFullscreen(boolean value) { post(() -> applySystemBars(value)); }
     }
 }

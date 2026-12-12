@@ -2,31 +2,12 @@ import { getProvider } from '../api/provider.js';
 import { nowPlaying } from '../api/xtream.js';
 import { h, icon, clear } from '../core/dom.js';
 import { store } from '../core/store.js';
+import { showBackdrop } from '../ui/backdrop.js';
 import { artwork, tileCard, histCard } from '../ui/cards.js';
 import { openInfo, playTitle } from '../ui/playback.js';
 import { isPlayerOpen } from '../ui/player.js';
 import { isSearchOpen } from '../ui/search.js';
 import { buildScreen, attachScrollHeader } from '../ui/shell.js';
-
-// A extensão e o nome do campo não garantem que seja um wallpaper. Só
-// anexar a imagem após decodificar, sem um frame intermediário com a capa.
-async function loadWallpaper(src, signal) {
-  if (!src || signal.aborted) return;
-  const image = h('img', { alt: '', decoding: 'async', referrerpolicy: 'no-referrer' });
-  const cancel = () => image.removeAttribute('src');
-  const timer = setTimeout(cancel, 2400);
-  signal.addEventListener('abort', cancel);
-  try {
-    image.src = src;
-    await image.decode();
-    const ratio = image.naturalWidth / image.naturalHeight;
-    if (!signal.aborted && image.naturalHeight >= 90 && ratio >= 1.5 && ratio <= 3) return image;
-  } catch { /* indisponível, inválida ou slide já encerrado */ }
-  finally {
-    clearTimeout(timer);
-    signal.removeEventListener('abort', cancel);
-  }
-}
 
 function heroBanner(featured) {
   const provider = getProvider();
@@ -87,55 +68,13 @@ function heroBanner(featured) {
     });
     if (featured.length > 1) schedule();
 
-    const active = () => !signal.aborted && hero.isConnected;
-    const tried = new Set();
-    let hasWallpaper = false;
-    async function panelArt(entry) {
-      for (const src of [entry.backdrop, ...(entry.altBackdrops || [])]) {
-        if (signal.aborted || hasWallpaper) return;
-        if (!src || tried.has(src) || (!demo && (src === selected.poster || src === entry.poster))) continue;
-        tried.add(src);
-        const image = await loadWallpaper(src, signal);
-        if (image && active() && !hasWallpaper) {
-          hasWallpaper = true;
-          clear(media).appendChild(image);
-        }
-      }
-    }
-
-    // A arte da lista pode aparecer imediatamente. A ficha e os botões de
-    // reprodução não dependem de nenhum serviço de imagens.
-    async function enrich() {
-      try {
-        const extra = live ? { epg: nowPlaying(await provider.epg(selected.id)) }
-          : await provider.detail(selected.kind, selected.id);
-        if (!active()) return;
-        paint({ ...selected, ...extra });
-        if (!live) await panelArt(item);
-      } catch { /* o resumo do catálogo continua navegável */ }
-    }
-    const summary = !live && panelArt(selected);
+    const details = demo || live ? null : provider.detail(selected.kind, selected.id);
+    if (!live) showBackdrop(media, provider, selected, details, signal);
     if (demo) return;
-    const details = enrich();
-    if (selected.kind !== 'vod') return;
-
-    // Não esperar os 20 s da API de uma ficha lenta em um slide de 9 s.
-    // Um wallpaper do painel que chegar depois ainda tem prioridade.
-    let lookup;
-    async function fromCatalog() {
-      if (!active() || hasWallpaper || lookup === item) return;
-      const movie = item;
-      lookup = movie;
-      const current = () => active() && !hasWallpaper && lookup === movie;
-      const src = await provider.wallpaper(movie, signal).catch(() => '');
-      if (!current()) return;
-      const image = await loadWallpaper(src, signal);
-      if (image && current()) clear(media).appendChild(image);
-    }
-    const deadline = setTimeout(fromCatalog, 2600);
-    await Promise.all([summary, details]);
-    clearTimeout(deadline);
-    await fromCatalog();
+    try {
+      const extra = live ? { epg: nowPlaying(await provider.epg(selected.id)) } : await details;
+      if (!signal.aborted && hero.isConnected) paint({ ...selected, ...extra });
+    } catch { /* o resumo do catálogo continua navegável */ }
   }
 
   function schedule() {

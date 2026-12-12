@@ -37,8 +37,9 @@ class Player {
     this.muted = false;
     this.sequence = 0;
     this.render(opts);
-    // Canais, filmes e episódios começam com o mesmo ajuste proporcional.
-    // Preencher (inclusive 16:9 na TV) é uma escolha manual do usuário.
+    // O guia sempre é proporcional. Guardar a opção da tela cheia durante
+    // o zapping e a ida e volta à prévia, sem reiniciar o transporte.
+    this.liveFill = true;
     this.setAspect(false);
     this.select(opts);
   }
@@ -116,7 +117,7 @@ class Player {
         expand: () => this.expand(), back: () => this.close(),
         program: entry => { this.subtitle.textContent = entry?.title ? `Agora: ${entry.title}` : 'Programação ao vivo'; },
       });
-      this.root.classList.add('is-preview');
+      this.root.classList.add('is-live', 'is-preview');
       this.root.appendChild(this.guide.el);
     } else this.root.append(this.frame, this.spinner, ...this.controls);
     document.getElementById('screen').setAttribute('inert', '');
@@ -173,6 +174,7 @@ class Player {
     this.root.classList.remove('is-preview');
     this.root.setAttribute('aria-label', `Reprodutor — ${this.opts.title}`);
     this.root.append(...this.controls);
+    this.setAspect(this.liveFill);
     this.media?.sync?.();
     if (this.failed) this.retry.focus({ preventScroll: true });
     else {
@@ -185,6 +187,7 @@ class Player {
   back() {
     if (!this.live || this.preview) return this.close();
     this.preview = true;
+    this.setAspect(false);
     this.exitFullscreen();
     clearTimeout(this.idleTimer);
     clearTimeout(this.zapTimer);
@@ -345,14 +348,19 @@ class Player {
   setAspect(cover) {
     this.cover = cover;
     this.media?.aspect?.(cover);
-    this.root.classList.toggle(this.live ? 'is-wide' : 'is-cover', cover);
+    if (this.live) {
+      if (!this.preview) this.liveFill = cover;
+      globalThis.PrimeNative?.setLiveFill?.(cover);
+    }
+    this.root.classList.toggle(this.live ? 'is-fill' : 'is-cover', cover);
     this.btnAspect.setAttribute('aria-pressed', String(cover));
   }
 
   aspect() {
     this.setAspect(!this.cover);
-    const fill = this.live ? 'Preencher em 16:9 (sem corte)' : 'Preencher tela (com corte)';
-    this.showNotice(this.cover ? fill : 'Ajustar à tela (sem corte)');
+    const fill = this.live ? 'Preencher tela (sem corte)' : 'Preencher tela (com corte)';
+    const fit = this.live ? 'Proporção original (sem corte)' : 'Ajustar à tela (sem corte)';
+    this.showNotice(this.cover ? fill : fit);
   }
 
   async fullscreen() {
@@ -458,6 +466,7 @@ class Player {
     clearTimeout(this.noticeTimer);
     clearTimeout(this.channelTimer);
     this.guide?.destroy();
+    if (this.live && this.cover) globalThis.PrimeNative?.setLiveFill?.(false);
     document.removeEventListener('keydown', this.onKey, true);
     document.removeEventListener('fullscreenchange', this.onFullscreen);
     this.exitFullscreen();

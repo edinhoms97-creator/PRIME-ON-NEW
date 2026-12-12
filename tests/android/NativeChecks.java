@@ -12,27 +12,26 @@ public final class NativeChecks {
         checkSize(1280, 720, 1920, 1080, false, 1280, 720);
         checkSize(1280, 720, 1080, 1920, false, 405, 720);
         checkSize(800, 600, 1920, 1080, false, 800, 450);
-        // Ajustar tem o mesmo resultado para o canal e o filme, inclusive em
-        // telas ultralargas. Só o botão Preencher estende o sinal a 16:9.
-        for (int[] signal : new int[][] {{640, 480}, {1920, 1080}, {1024, 1024}, {1080, 1920}, {2560, 1080}}) {
-            for (int[] screen : new int[][] {{800, 600}, {1920, 1080}, {2400, 1080}}) {
+        // A TV expandida preenche o viewport físico sem ampliar o quadro
+        // para fora dele. O aspecto manual Ajustar continua igual ao filme.
+        for (int[] signal : new int[][] {{640, 480}, {1920, 1080}, {1024, 1024}, {1080, 1920}, {2560, 1080}, {0, 0}}) {
+            for (int[] screen : new int[][] {{800, 600}, {1280, 720}, {1920, 1080}, {2304, 1080}, {2400, 1080}, {385, 859}}) {
                 int w = screen[0], h = screen[1];
                 int[] movie = VideoFrame.bounds(w, h, signal[0], signal[1], false, false, 0, 0, 1, 1);
                 checkBounds(VideoFrame.bounds(w, h, signal[0], signal[1], true, false, 0, 0, 1, 1), movie);
+                checkBounds(VideoFrame.bounds(w, h, signal[0], signal[1], true, true, 0, 0, 1, 1), 0, 0, w, h);
             }
-            checkBounds(VideoFrame.bounds(1920, 1080, signal[0], signal[1], true, true, 0, 0, 1, 1),
-                    0, 0, 1920, 1080);
-            checkBounds(VideoFrame.bounds(2400, 1080, signal[0], signal[1], true, true, 0, 0, 1, 1),
-                    240, 0, 1920, 1080);
-            checkBounds(VideoFrame.bounds(800, 600, signal[0], signal[1], true, true, 0, 0, 1, 1),
-                    0, 75, 800, 450);
         }
+        checkBounds(VideoFrame.bounds(2400, 1080, 1920, 1080, true, false, 0, 0, 1, 1),
+                240, 0, 1920, 1080);
         // Prévia no canto direito, inclusive antes dos metadados do canal.
         checkBounds(VideoFrame.bounds(1920, 1080, 0, 0, true, false, .4, .1, .75, .45),
                 768, 108, 672, 378);
         checkBounds(VideoFrame.bounds(1920, 1080, 0, 0, true, true, .4, .1, .75, .45),
                 768, 108, 672, 378);
         checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, true, false, .4, .1, .75, .45),
+                852, 108, 504, 378);
+        checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, true, true, .4, .1, .75, .45),
                 852, 108, 504, 378);
         checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, false, false, 0, 0, 1, 1),
                 240, 0, 1440, 1080);
@@ -61,7 +60,7 @@ public final class NativeChecks {
                 || MainActivity.supportsQuickAccess(phone, false, false)) {
             throw new AssertionError("QR Code: toque apenas em dispositivos móveis");
         }
-        System.out.println("OK: TV e VOD proporcionais, prévia, 16:9 manual, destino Android e QR Code");
+        System.out.println("OK: TV sem recorte até as bordas, prévia e VOD proporcionais, aspecto manual, destino Android e QR Code");
     }
 
     private static void checkBounds(int[] actual, int... expected) {

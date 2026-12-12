@@ -71,17 +71,30 @@ function rating(row) {
 // inclusive quando o provedor informa um link em vez do número.
 function movieIds(row) {
   const ids = {};
-  for (const value of [row.imdb_id, row.imdb, row.imdbId, row.imdbID, row.imdb_url, row.external_ids?.imdb_id]) {
+  for (const value of [row.imdb_id, row.imdb, row.imdbId, row.imdbID, row.imdb_url, row.imdb_link, row.external_ids?.imdb_id]) {
     if (!value) continue;
     const code = clean(value).match(/^(?:https?:\/\/(?:www\.|m\.)?imdb\.com\/title\/)?(?:tt)?(\d{6,10})(?:[/?#].*)?$/i)?.[1];
     if (Number(code)) { ids.imdbId = 'tt' + code.padStart(7, '0'); break; }
   }
-  for (const value of [row.tmdb_id, row.tmdb, row.tmdbId, row.tmdb_url]) {
+  // Há painéis Xtream que colocam o link público do filme em kinopoisk_url.
+  // Não interpretar um número de outro catálogo como ID do filme.
+  const link = clean(row.kinopoisk_url);
+  for (const value of [row.tmdb_id, row.tmdb, row.tmdbId, row.tmdbID, row.tmdb_url,
+    row.tmdb_movie_id, row.external_ids?.tmdb_id, /^https?:\/\//i.test(link) ? link : '']) {
     if (!value) continue;
     const code = clean(value).match(/^(?:https?:\/\/(?:www\.)?themoviedb\.org\/movie\/)?([1-9]\d{0,9})(?:[-/?#].*)?$/i)?.[1];
     if (code) { ids.tmdbId = code; break; }
   }
   return ids;
+}
+
+// Alguns painéis serializam a própria ficha dentro de info ou movie_data.
+function movieFields(value) {
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { return {}; }
+  }
+  if (value && typeof value === 'object' && '0' in value) value = value[0];
+  return value && typeof value === 'object' ? value : {};
 }
 
 // A maioria dos painéis usa segundos Unix. Alguns retornam milissegundos.
@@ -266,22 +279,19 @@ export class XtreamClient {
     return this.request(null, null, channelIds);
   }
 
-  // Campos de fundo, nunca os de capa. Aceitar URLs, listas serializadas e
-  // descritores de imagem sem misturar o stream_icon dos cards com o Hero.
-  backdrops(row) {
+  // As artes podem vir como URL, lista serializada ou descritor de imagem.
+  imageList(values) {
     const choices = new Set();
-    for (let value of [row.backdrop_path, row.backdrop, row.fanart, row.fanart_path, row.background_image,
-      row.backdrop_url, row.landscape, row.wallpaper, row.wallpaper_url, row.wallpaper_path, row.background,
-      row.background_url, row.background_path, row.fanart_url, row.backdrops, row.wallpapers, row.images?.backdrops]) {
+    for (let value of values) {
       if (!value) continue;
       if (typeof value === 'string' && /^[\[{]/.test(value.trimStart())) {
         try { value = JSON.parse(value); } catch { continue; }
       }
       if (value && typeof value === 'object' && '0' in value && !Array.isArray(value)) value = Object.values(value);
       for (const entry of Array.isArray(value) ? value : [value]) {
-        const src = entry?.url || entry?.src || entry?.file_path || entry;
+        const src = entry?.url || entry?.src || entry?.file_path || entry?.path || entry?.image || entry;
         if (typeof src !== 'string' || src === '0') continue;
-        const url = this.image(src);
+        const url = this.image(src.replace(/\\\//g, '/').replace(/&amp;/gi, '&'));
         if (url) choices.add(url);
         if (choices.size === 6) return [...choices];
       }
@@ -289,15 +299,22 @@ export class XtreamClient {
     return [...choices];
   }
 
+  backdrops(row) {
+    return this.imageList([row.backdrop_path, row.backdrop, row.fanart, row.fanart_path, row.background_image,
+      row.backdrop_url, row.landscape, row.wallpaper, row.wallpaper_url, row.wallpaper_path, row.background,
+      row.background_url, row.background_path, row.fanart_url, row.backdrops, row.wallpapers, row.images?.backdrops,
+      row.backdropPath, row.backdropUrl, row.movie_backdrop, row.images?.backdrop, row.images?.background]);
+  }
+
   metadata(row) {
     const [backdrop, ...alternatives] = this.backdrops(row);
-    const poster = this.image(row.cover_big || row.movie_image || row.cover || row.stream_icon);
+    const [poster, ...otherImages] = this.imageList([row.cover_big, row.movie_image, row.cover, row.stream_icon]);
     const date = clean(row.year || row.releaseDate || row.releasedate || row.release_date);
     const title = clean(row.name || row.title);
     const original = clean(row.original_title || row.o_name || row.original_name || row.originalTitle || row.title);
     const data = {
       title, originalTitle: original !== title && !/[\\/@=]/.test(original) ? original : '',
-      ...movieIds(row), poster,
+      ...movieIds(row), poster, otherImages: otherImages.length ? otherImages : null,
       backdrop, altBackdrops: alternatives.length ? alternatives : null,
       plot: clean(row.plot || row.description),
       year: date.match(/\b(?:19|20)\d\d\b/)?.[0],
@@ -317,16 +334,24 @@ export class XtreamClient {
   }
 
   async vodInfo(id) {
-    const data = await this.request('get_vod_info', { vod_id: id });
-    const movie = data.movie_data || {};
+    const data = movieFields(await this.request('get_vod_info', { vod_id: id }));
+    const movie = movieFields(data.movie_data);
+    const fields = movieFields(data.info ?? data);
     const base = this.metadata(movie);
-    const info = { ...movieIds(data), ...base, ...this.metadata(data.info || {}) };
-    // A ficha e movie_data podem trazer artes diferentes para o mesmo título.
-    const choices = new Set([...(info.altBackdrops || []), base.backdrop, ...(base.altBackdrops || []), ...this.backdrops(data)]);
-    const extra = [...choices].filter(url => url && url !== info.backdrop && url !== info.poster);
+    const detail = this.metadata(fields);
+    const info = { ...movieIds(data), ...base, ...detail };
+    // Não perder alternativas quando info e movie_data contêm imagens distintas.
+    const choices = new Set([detail.backdrop, ...(detail.altBackdrops || []),
+      base.backdrop, ...(base.altBackdrops || []), ...this.backdrops(data)]);
+    const [first, ...extra] = [...choices].filter(Boolean);
+    if (first) info.backdrop = first;
     if (extra.length) info.altBackdrops = extra;
-    else delete info.altBackdrops;
-    const ext = extension(movie.container_extension || data.info?.container_extension);
+    const other = new Set([...(detail.otherImages || []), base.poster, ...(base.otherImages || []),
+      ...this.imageList([data.cover_big, data.movie_image, data.cover, data.stream_icon])]);
+    const images = [...other].filter(url => url && url !== info.poster && !choices.has(url));
+    if (images.length) info.otherImages = images;
+    else delete info.otherImages;
+    const ext = extension(movie.container_extension || fields.container_extension);
     if (!Object.keys(info).length && !ext) throw new XtreamError('empty');
     if (ext) info.ext = ext;
     return { ...info, streamId: idOf(movie.stream_id) || id };

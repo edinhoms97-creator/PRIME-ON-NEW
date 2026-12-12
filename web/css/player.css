@@ -1,5 +1,5 @@
 /* ==========================================================================
-   PRIME ON — player proporcional
+   PRIME ON — player
    ========================================================================== */
 .player{
   position:fixed;inset:0;z-index:120;background:#000;
@@ -11,10 +11,9 @@
 .player-frame{position:absolute;inset:0;overflow:hidden;background:#000}
 .player-frame video{display:block;width:100%;height:100%;object-fit:contain;object-position:center;background:#000}
 .player.is-cover .player-frame video{object-fit:cover}
-/* Só no modo manual Preencher dos canais. Por padrão, a prévia e a tela
-   cheia usam contain, assim como os filmes. */
-.player.is-wide:not(.is-preview) .player-frame{width:min(100%,177.777778vh);height:min(100%,56.25vw);margin:auto}
-.player.is-wide .player-frame video{object-fit:fill}
+/* A imagem inteira chega às bordas. A prévia continua proporcional, e
+   nenhum canal usa cover (que recortaria as marcas da transmissão). */
+.player.is-live.is-fill:not(.is-preview) .player-frame video{object-fit:fill}
 /* O TextureView fica atrás do WebView. Só o HUD desenha sobre o vídeo. */
 .native-player body,.native-player .player,.native-player .player-frame{background:transparent}
 .player-open #screen,.player-open .toasts{visibility:hidden}
@@ -99,6 +98,22 @@
 .vol{display:flex;align-items:center;gap:.5rem}
 .vol input{width:6rem;accent-color:#fff}
 
+/* HUD da TV: deixar as laterais livres para os letreiros e as logos do
+   próprio sinal. O recuo é dos controles, nunca da superfície de vídeo. */
+.player.is-live .player-top{
+  position:relative;justify-content:center;padding-top:max(1rem,env(safe-area-inset-top));
+  background:radial-gradient(ellipse 39% 100% at 50% 0,rgba(0,0,0,.9) 10%,rgba(0,0,0,.64) 52%,transparent);
+}
+.player.is-live .player-info{align-items:center;max-width:34vw;gap:.06rem;text-align:center;text-shadow:0 1px .25rem #000}
+.player.is-live .player-title,.player.is-live .player-sub{max-width:100%}
+.player.is-live .player-top-actions{position:absolute;right:max(23vw,env(safe-area-inset-right));filter:drop-shadow(0 1px .18rem #000)}
+.player.is-live .player-notice{top:32%}
+.player.is-live .player-bottom{
+  padding-bottom:max(min(.95rem,2vh),env(safe-area-inset-bottom));
+  background:radial-gradient(ellipse 44% 100% at 50% 100%,rgba(0,0,0,.94) 29%,rgba(0,0,0,.7) 57%,transparent);
+}
+.player.is-live .player-controls{width:min(100%,max(35rem,46vw));margin-left:auto;margin-right:auto}
+
 /* erro de reprodução */
 .player-error{
   position:absolute;inset:0;z-index:6;display:grid;place-items:center;text-align:center;
@@ -122,7 +137,15 @@
 .zap-item b{font-variant-numeric:tabular-nums;font-weight:600;font-size:.7rem;color:var(--txt-3)}
 .zap-item.is-active b{color:#fff}
 
+@media (min-width:601px) and (max-width:750px){
+  .player.is-live .player-controls{width:max(31rem,46vw);gap:.55rem}
+  .player.is-live .vol input{width:5rem}
+}
 @media (max-width:600px){
+  .player.is-live .player-info{max-width:38vw}
+  .player.is-live .player-top-actions{right:max(20vw,env(safe-area-inset-right))}
+  .player.is-live .player-controls{width:min(100%,max(23rem,43vw));gap:.35rem}
+  .player.is-live .vol input{width:4rem}
   .player-top{padding:1rem 1rem 1.5rem}
   .player-bottom{padding:1.5rem 1rem 1rem}
   .player-controls{gap:.5rem}

@@ -135,6 +135,11 @@ public final class PlaybackTest {
                     app.onActivity(activity -> activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER)));
                 }
                 assertEquals("true", js(added));
+                js("document.querySelector('.hero-actions .btn-ghost').click()");
+                await("mesmo fundo nos detalhes", "document.querySelector('.detail-bg img')?.src.endsWith('/hist-1.jpg')");
+                js("document.querySelector('.detail-close').click()");
+                await("fundo ao voltar à Home", loaded + " && " + added);
+                assertEquals(8, panel.getRequestCount());
                 js("document.querySelector('.hero-actions .btn-primary').click()");
                 await("progresso do MP4", "document.documentElement.classList.contains('native-player')"
                         + " && Number(document.querySelector('.seek-input')?.value) > 0.3");
@@ -168,20 +173,25 @@ public final class PlaybackTest {
                         + " && document.querySelector('.guide-epg')?.textContent.includes('Esporte local')"
                         + " && !document.querySelector('.player button')";
                 await("prévia e EPG", guide + " && !!document.querySelector('.player-loading.hidden')");
-                TextureView preview = checkChannel(true);
+                TextureView preview = checkChannel(true, false);
                 app.onActivity(activity -> {
                     activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER));
                     activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER));
                 });
                 await("player em tela cheia", "!!document.querySelector('.player-hud')");
-                assertSame(preview, checkChannel(false));
-                // A mesma fonte 4:3 deve ter o mesmo quadro do filme, sem esticar a 16:9.
+                assertSame(preview, checkChannel(false, true));
+                // O aspecto original volta ao quadro 4:3 do filme, sem recriar o vídeo.
+                String aspect = "document.querySelector('.pbtn[title^=Alternar]').click()";
+                js(aspect);
+                assertSame(preview, checkChannel(false, false));
                 app.onActivity(activity -> assertArrayEquals(movieFrame, new int[]{
                         preview.getLeft(), preview.getTop(), preview.getWidth(), preview.getHeight() }));
+                js(aspect);
+                assertSame(preview, checkChannel(false, true));
                 checkVideoClick("Pausar");
                 app.onActivity(MainActivity::onBackPressed);
                 await("voltar ao mini player", guide);
-                assertSame(preview, checkChannel(true));
+                assertSame(preview, checkChannel(true, false));
                 app.onActivity(MainActivity::onBackPressed);
                 await("fechar guia", "!document.querySelector('.player') && !window.primeMediaEvent");
                 app.onActivity(activity -> {
@@ -257,17 +267,20 @@ public final class PlaybackTest {
         await("logout", "document.querySelector('.login-btn') && window.PrimeNative.readSession() === ''");
     }
 
-    private TextureView checkChannel(boolean preview) {
+    private TextureView checkChannel(boolean preview, boolean fill) {
         long until = SystemClock.elapsedRealtime() + 8000;
         AtomicReference<TextureView> found = new AtomicReference<>();
         int[] bounds = new int[4];
         int white = 0;
         while (SystemClock.elapsedRealtime() < until) {
+            found.set(null);
             scenario.onActivity(activity -> {
                 TextureView view = find(activity.getWindow().getDecorView(), TextureView.class);
                 if (view == null || !view.isAvailable() || view.getHeight() == 0) return;
                 View stage = (View) view.getParent();
-                if (Math.abs((double) view.getWidth() / view.getHeight() - 4.0 / 3) > .02) return;
+                if (fill) {
+                    if (view.getWidth() != stage.getWidth() || view.getHeight() != stage.getHeight()) return;
+                } else if (Math.abs((double) view.getWidth() / view.getHeight() - 4.0 / 3) > .02) return;
                 boolean mini = view.getWidth() < stage.getWidth() * .6 && view.getHeight() < stage.getHeight() * .6;
                 if (preview != mini) return;
                 assertTrue(view.getLeft() >= 0 && view.getTop() >= 0);
@@ -282,7 +295,7 @@ public final class PlaybackTest {
                 found.set(view);
             });
             if (found.get() != null) {
-                if (!preview) return found.get();
+                if (!preview && !fill) return found.get();
                 // Captura da janela composta, não apenas do vídeo atrás da interface.
                 Bitmap shot = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
                 assertNotNull(shot);
@@ -296,7 +309,7 @@ public final class PlaybackTest {
             }
             SystemClock.sleep(200);
         }
-        throw new AssertionError("TV proporcional 4:3: prévia=" + preview + ", quadro=" + java.util.Arrays.toString(bounds)
+        throw new AssertionError("TV: prévia=" + preview + ", preencher=" + fill + ", quadro=" + java.util.Arrays.toString(bounds)
                 + ", cantos brancos=" + white);
     }
 

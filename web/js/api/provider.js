@@ -2,7 +2,7 @@ import { rememberUser } from '../core/accounts.js';
 import { CATALOG_TTL, DAY, EPG_TTL, PlaylistCache, fresh } from '../core/cache.js';
 import { store } from '../core/store.js';
 import { demoCatalog } from './demo.js';
-import { findMovieId, wallpaperUrl } from './wallpaper.js';
+import { findMovieId, wallpaperKey, wallpaperUrl } from './wallpaper.js';
 import { guideWindow, nowPlaying, XtreamClient, XtreamError } from './xtream.js';
 
 const KINDS = ['live', 'vod', 'series'];
@@ -167,35 +167,42 @@ export class XtreamProvider {
 
   // Compartilha o pedido entre Hero, detalhes e player. Após atualizar a
   // playlist, as fichas e o EPG só serão renovados quando estiverem visíveis.
-  async cached(key, ttl, fetcher, revision) {
-    if (this.pending.has(key)) return this.pending.get(key);
+  async cached(key, ttl, fetcher, { revision, legacy } = {}) {
+    // Uma ficha em trânsito pertence à playlist que iniciou a consulta.
+    // O painel pode dar o mesmo stream_id a outro filme após uma atualização.
+    const catalog = this.catalog;
+    const pendingKey = revision ? `${key}:${catalog.updatedAt}:${revision}` : key;
+    if (this.pending.has(pendingKey)) return this.pending.get(pendingKey);
     const task = async () => {
       const saved = await this.cache.read(key);
       if (this.disposed) throw new XtreamError('cancelled');
-      if (saved && saved.revision === revision && saved.time >= this.catalog.updatedAt && fresh(saved.time, ttl)) return saved.data;
+      const same = saved && saved.revision === revision;
+      const previous = saved && saved.time >= catalog.updatedAt && (!saved.revision || saved.revision === legacy);
+      if (same && saved.time >= catalog.updatedAt && fresh(saved.time, ttl)) return saved.data;
       try {
         if (globalThis.navigator?.onLine === false) throw new XtreamError('network');
         const result = await fetcher();
         if (this.disposed) throw new XtreamError('cancelled');
-        await this.cache.write(key, result, Date.now(), revision);
+        if (!revision || this.catalog === catalog) await this.cache.write(key, result, Date.now(), revision);
         return result;
       } catch (error) {
-        if (saved && !['auth', 'cancelled'].includes(error.code)) return saved.data;
+        if ((same || previous) && !['auth', 'cancelled'].includes(error.code)) return saved.data;
         throw error;
       }
     };
-    const promise = task().finally(() => this.pending.delete(key));
-    this.pending.set(key, promise);
+    const promise = task().finally(() => this.pending.delete(pendingKey));
+    this.pending.set(pendingKey, promise);
     return promise;
   }
 
   async detail(kind, id) {
     const item = this.catalog[kind]?.items.find(x => x.id === id);
     if (!item) throw new XtreamError('empty');
-    // As fichas antigas não guardavam os IDs públicos nem todos os fundos.
+    // As fichas até a 1.1.5 não guardavam todas as alternativas de imagem.
     // Renovar só a ficha consultada, conservando o cache anterior se estiver offline.
     const read = () => kind === 'series' ? this.client.seriesInfo(id) : this.client.vodInfo(id);
-    const details = await this.cached(`${kind}:${id}`, CATALOG_TTL, read, kind === 'vod' ? 'wallpaper-1' : undefined);
+    const version = kind === 'vod' ? { revision: wallpaperKey(item), legacy: 'wallpaper-1' } : undefined;
+    const details = await this.cached(`${kind}:${id}`, CATALOG_TTL, read, version);
     return { ...item, ...details };
   }
 
@@ -204,16 +211,17 @@ export class XtreamProvider {
     if (movie.imdbId) return wallpaperUrl(movie.imdbId);
     // Só os campos de identificação do filme. Ignorar até títulos malformados
     // que repitam os dados de acesso da própria conta.
-    const reserved = [this.session.username, this.session.password, new URL(this.session.url).hostname];
-    const safe = name => {
-      if (typeof name !== 'string' || name.length > 240) return '';
-      return reserved.some(s => name === s || (s.length > 3 && name.includes(s))) ? '' : name;
+    const reserved = [this.session.username, this.session.password, new URL(this.session.url).hostname]
+      .map(s => s.normalize('NFKC').toLowerCase());
+    const { id: movieId, tmdbId, year, title, originalTitle, listTitle } = movie;
+    const query = {
+      id: movieId, tmdbId, year, title, originalTitle, listTitle,
+      acceptName(name) {
+        const text = name.toLowerCase();
+        return !reserved.some(s => text === s || (s.length > 3 && text.includes(s)));
+      },
     };
-    const title = safe(movie.title), originalTitle = safe(movie.originalTitle);
-    const { tmdbId, year } = movie;
-    // Não confundir a busca provisória da lista com uma ficha mais completa.
-    const key = `wallpaper:${movie.id}:${tmdbId || ''}:${year || ''}:${originalTitle || title}`;
-    const id = await this.cached(key, 30 * 60000, () => findMovieId({ title, originalTitle, tmdbId, year }, signal));
+    const id = await this.cached(wallpaperKey(query), 30 * 60000, () => findMovieId(query, signal));
     return wallpaperUrl(id);
   }
 
