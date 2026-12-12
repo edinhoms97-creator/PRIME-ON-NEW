@@ -103,8 +103,9 @@ jobs:
           target: google_apis
           ram-size: 3072M
           enable-hw-keyboard: true
-          # Sem Vulkan no runner virtual: o WebView e o vídeo usam OpenGL ES.
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          # O SwiftShader indireto derrubava o emulador durante a expansão do
+          # TextureView. Manter a composição do vídeo com o WebView via Mesa.
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           script: ./scripts/test-device.sh --run-only
       - name: Diagnóstico de falhas no dispositivo
         if: failure()
