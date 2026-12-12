@@ -28,6 +28,9 @@ if [[ "${1:-}" == --build-only ]]; then exit 0; fi
 # verifica quadros visíveis e, portanto, precisa da janela realmente em foco.
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
+# A caixa de explicação do modo imersivo é de outro processo e bloqueia
+# indefinidamente a janela do app em emuladores novos sem interação humana.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb install -t -r app/build/outputs/apk/debug/app-debug.apk
 adb install -t -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w com.primeon.stream.debug.test/androidx.test.runner.AndroidJUnitRunner \
