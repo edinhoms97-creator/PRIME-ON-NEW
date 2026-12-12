@@ -5,12 +5,17 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Rect;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PatternMatcher;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.PixelCopy;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -283,12 +288,36 @@ public final class PlaybackTest {
         InstrumentationRegistry.getInstrumentation().sendStatus(2, message);
     }
 
-    private TextureView checkChannel(boolean preview, boolean fill) {
+    // Copiar a região da JANELA já composta (TextureView + WebView), não o
+    // bitmap do decoder. Dispensa a captura de toda a tela pelo UiAutomation.
+    private Bitmap channelFrame(int[] bounds) throws InterruptedException {
+        if (Build.VERSION.SDK_INT < 26) {
+            Bitmap display = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
+            assertNotNull(display);
+            Bitmap crop = Bitmap.createBitmap(display, bounds[0], bounds[1], bounds[2], bounds[3]);
+            if (display != crop) display.recycle();
+            return crop;
+        }
+        Rect area = new Rect(bounds[0], bounds[1], bounds[0] + bounds[2], bounds[1] + bounds[3]);
+        Bitmap frame = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888);
+        CountDownLatch copied = new CountDownLatch(1);
+        int[] status = new int[1];
+        scenario.onActivity(activity -> PixelCopy.request(activity.getWindow(), area, frame, code -> {
+            status[0] = code;
+            copied.countDown();
+        }, new Handler(Looper.getMainLooper())));
+        assertTrue("A janela não entregou a captura do canal", copied.await(4, TimeUnit.SECONDS));
+        assertEquals("Captura da janela", PixelCopy.SUCCESS, status[0]);
+        return frame;
+    }
+
+    private TextureView checkChannel(boolean preview, boolean fill) throws InterruptedException {
         phase(preview ? "prévia" : fill ? "preencher" : "proporção original");
         long until = SystemClock.elapsedRealtime() + 8000;
         AtomicReference<TextureView> found = new AtomicReference<>();
         int[] bounds = new int[4];
         int[] previous = null;
+        boolean first = true;
         int white = 0;
         while (SystemClock.elapsedRealtime() < until) {
             found.set(null);
@@ -305,7 +334,8 @@ public final class PlaybackTest {
                 assertTrue(view.getRight() <= stage.getWidth() && view.getBottom() <= stage.getHeight());
                 if (preview) assertTrue(view.getLeft() > stage.getWidth() * .25 && view.getTop() > 0);
                 int[] pos = new int[2];
-                view.getLocationOnScreen(pos);
+                if (Build.VERSION.SDK_INT >= 26) view.getLocationInWindow(pos);
+                else view.getLocationOnScreen(pos);
                 bounds[0] = pos[0];
                 bounds[1] = pos[1];
                 bounds[2] = view.getWidth();
@@ -316,12 +346,12 @@ public final class PlaybackTest {
             // Não capturar a superfície enquanto a geometria ainda muda.
             if (found.get() != null && Arrays.equals(previous, bounds)) {
                 if (!preview && !fill) return found.get();
-                // Captura da janela composta, não apenas do vídeo atrás da interface.
-                Bitmap shot = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
-                assertNotNull(shot);
+                if (first) phase(bounds[2] + "x" + bounds[3]);
+                first = false;
+                Bitmap shot = channelFrame(bounds);
                 white = 0;
                 for (int x : new int[]{5, 95}) for (int y : new int[]{5, 95}) {
-                    int pixel = shot.getPixel(bounds[0] + bounds[2] * x / 100, bounds[1] + bounds[3] * y / 100);
+                    int pixel = shot.getPixel(shot.getWidth() * x / 100, shot.getHeight() * y / 100);
                     if (Color.red(pixel) > 180 && Color.green(pixel) > 180 && Color.blue(pixel) > 180) white++;
                 }
                 shot.recycle();
