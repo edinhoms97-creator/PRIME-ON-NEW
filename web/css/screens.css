@@ -330,6 +330,9 @@ a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
    continuam os mesmos valores em rem do tema, sem override por vw. */
 html.tv-ui{
   font-size:1.163vw;font-size:min(1.163vw,2.2vh);
+  /* Mesma margem lateral da Home do celular, inclusive no header, que herda
+     --shell-x do root e sem isto ficaria com os 2.75rem de tela interna. */
+  --shell-x:4.9rem;
 }
 .tv-ui .header{gap:1.2rem}
 .tv-ui .detail-close{top:5vh}
