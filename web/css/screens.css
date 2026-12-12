@@ -341,7 +341,7 @@ html.tv-ui{
    recebe USUÁRIOS na altura de ENTRAR e a última contém o QR inteiro. */
 .tv-ui .login--fixed{
   --users-w:19vw;--users-gap:1.5vw;
-  padding:0 var(--shell-x);grid-column-gap:var(--users-gap);
+  padding:0 5.5vw;grid-column-gap:var(--users-gap);
   grid-template-columns:var(--users-w) minmax(0,1fr) var(--users-w);
   grid-template-rows:minmax(0,1fr);
 }

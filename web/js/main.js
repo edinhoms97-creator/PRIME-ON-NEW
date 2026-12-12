@@ -37,7 +37,7 @@ function mount(node) {
   screenEl.appendChild(node);
   mounted = node;
   // Coloca o D-pad no conteúdo assim que a tela pinta, sem esperar um toque.
-  requestAnimationFrame(() => focusInitial(node));
+  focusInitial(node);
 }
 
 const ROUTES = {

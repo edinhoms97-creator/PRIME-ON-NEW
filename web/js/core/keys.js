@@ -136,11 +136,18 @@ function initLongPress() {
  * Sem isso o mapa de foco começa no topo do documento.
  */
 export function focusInitial(root = document) {
-  const target = root.querySelector(
-    '.hero-actions [data-focus="1"], .rail [data-focus="1"], .grid [data-focus="1"], [data-focus="1"]'
-  );
-  if (target) focusEl(target, { scroll: false });
-  return target;
+  // Nunca roubar o foco de uma tela que já posicionou o controle (guia, busca).
+  const active = document.activeElement;
+  if (active && root.contains(active) && active.matches?.('[data-focus="1"]')) return active;
+  // Ordem explícita de escopos: o header vem antes no DOM e não deve ganhar.
+  for (const scope of ['.hero-actions', '.rail', '.grid', '.catalog-main', '.detail-actions']) {
+    const node = root.querySelector(`${scope} [data-focus="1"]`);
+    if (node && visible(node)) { focusEl(node, { scroll: false }); return node; }
+  }
+  const fallback = [...root.querySelectorAll('[data-focus="1"]')]
+    .find(node => !node.closest('.header') && visible(node));
+  if (fallback) focusEl(fallback, { scroll: false });
+  return fallback || null;
 }
 
 export function initKeyboard({ onEscape, onEnter } = {}) {
