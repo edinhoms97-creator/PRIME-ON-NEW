@@ -62,11 +62,15 @@ public final class LegacyCompatibilityTest {
         return null;
     }
 
-    @Test public void oldSessionRoundTrip() {
+    @Test public void oldSessionRoundTrip() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         SharedPreferences prefs = context.getSharedPreferences("primeon", Context.MODE_PRIVATE);
         prefs.edit().clear().commit();
         SessionVault vault = new SessionVault(context);
+        String old = new LegacyVault(context, prefs).encrypt("primeon.session.v2", "sessão anterior");
+        assertTrue(prefs.edit().putString("primeon.session.v2", old).commit());
+        assertEquals("sessão anterior", vault.read());
+        assertEquals("Leitura não sobrescreve a sessão", old, prefs.getString("primeon.session.v2", ""));
         assertTrue(vault.write("session-value"));
         assertTrue(vault.writeUsers("users-value"));
         assertEquals("session-value", new SessionVault(context).read());
