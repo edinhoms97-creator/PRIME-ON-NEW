@@ -40,7 +40,7 @@ adb shell am instrument -w com.primeon.stream.debug.test/androidx.test.runner.An
 # O ADB pode devolver zero mesmo se um teste falhar ou o processo encerrar.
 if ! grep -Eq '^OK \([1-9][0-9]* tests?\)' build/device.log; then
   echo 'Diagnóstico da janela em foco:'
-  adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|mDreamingLockscreen|mShowingLockscreen' || true
-  adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true
+  adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|mDreamingLockscreen|mShowingLockscreen' | sed 's/^/::error::/' || true
+  adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | sed 's/^/::error::/' || true
   exit 1
 fi
