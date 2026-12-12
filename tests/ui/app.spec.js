@@ -141,6 +141,38 @@ test('preserva a grade da TV e a hierarquia do Hero em tamanhos distintos', asyn
   }
 });
 
+test('os cards da Home e da grade usam artes alternativas do mesmo item quando o primeiro endereço falha', async ({ page }) => {
+  const catalog = data();
+  const images = `${origin}/assets/img/`;
+  const missing = 'https://panel.test/indisponivel.jpg';
+  Object.assign(catalog.get_vod_streams[0], { cover_big: missing, stream_icon: images + 'conexao.jpg' });
+  catalog.get_vod_info.info.backdrop_path = images + 'hist-1.jpg';
+  Object.assign(catalog.get_series[0], { cover: missing, stream_icon: images + 'poster-eclipse.jpg' });
+  const logo = images + 'logo-espn.png';
+  Object.assign(catalog.get_live_streams[0], { stream_icon: missing, tvg_logo: { url: logo } });
+  await page.addInitScript(() => {
+    const key = 'primeon.v2.' + JSON.stringify(['https://panel.test', 'teste']) + '.history';
+    localStorage.setItem(key, JSON.stringify([{ key: 'live:12', kind: 'live', id: '12', title: 'Canal 1' }]));
+  });
+  await login(page, catalog);
+  const check = async (selector, url) => {
+    const img = page.locator(selector).first();
+    await img.scrollIntoViewIfNeeded();
+    await expect(img).toHaveAttribute('src', url);
+    await img.evaluate(el => el.decode());
+    await expect(img).toBeVisible();
+  };
+  await check('.tile-card[data-key="vod:3"] img', images + 'conexao.jpg');
+  await check('.tile-card[data-key="series:3"] img', images + 'poster-eclipse.jpg');
+  await check('.hist-card img', logo);
+  await go(page, 'tv');
+  await check('.ch-logo img', logo);
+  await go(page, 'filmes');
+  await check('.poster-card img', images + 'conexao.jpg');
+  await go(page, 'series');
+  await check('.poster-card img', images + 'poster-eclipse.jpg');
+});
+
 test('rotação, seleção por controle, detalhes e reprodução de demonstração', async ({ page }) => {
   await page.clock.install();
   await page.goto(`${origin}/index.html?demo=1`);
@@ -928,6 +960,86 @@ test.describe('Tela de toque', () => {
   });
 });
 
+// Medidas em px CSS da interface do celular na 1.1.6. Uma logo horizontal
+// também tem de manter o tamanho, não basta a imagem ter sido baixada.
+const phoneLayout = {
+  640:  { edge: 17.84, brandGap: 13.13, columns: 4, card: 104.34, railGap: 11.02, gridGap: 10.5, logo: [72.25, 39.72] },
+  1280: { edge: 40.94, brandGap: 33.48, columns: 5, card: 172.19, railGap: 15.63, gridGap: 18.61, logo: [105.59, 58.05] },
+  1920: { edge: 61.41, brandGap: 50.23, columns: 5, card: 258.28, railGap: 23.44, gridGap: 27.91, logo: [158.41, 87.08] },
+};
+
+async function checkPhoneLayout(page, width) {
+  const ref = phoneLayout[width];
+  await page.evaluate(() => document.fonts.ready.then(() => {}));
+  const menu = await page.locator('.brand, .nav a, .header-tools > button').evaluateAll(nodes =>
+    nodes.map(el => el.getBoundingClientRect().toJSON()));
+  expect(menu).toHaveLength(10);
+  expect(menu[0].left).toBeCloseTo(ref.edge, 0);
+  expect(width - menu.at(-1).right).toBeCloseTo(ref.edge, 0);
+  expect(menu[1].left - menu[0].right).toBeCloseTo(ref.brandGap, 0);
+  for (const [i, item] of menu.entries()) {
+    expect(item.width).toBeGreaterThan(0);
+    expect(item.top).toBeGreaterThan(0);
+    if (i) expect(item.left).toBeGreaterThan(menu[i - 1].right);
+  }
+
+  for (const key of ['ArrowUp', 'ArrowRight', 'ArrowRight']) await page.keyboard.press(key);
+  await expect(page.locator('[data-nav=tv]')).toBeFocused();
+  await page.keyboard.press('Enter');
+  const grid = page.locator('.ch-card');
+  await expect(grid.first()).toBeFocused();
+  const first = await grid.first().boundingBox();
+  const second = await grid.nth(1).boundingBox();
+  const below = grid.nth(ref.columns + 1);
+  expect(first.width).toBeCloseTo(ref.card, 0);
+  expect(second.x - first.x - first.width).toBeCloseTo(ref.gridGap, 0);
+  expect((await below.boundingBox()).y - second.y - second.height).toBeCloseTo(ref.gridGap, 0);
+  const logo = grid.first().locator('.ch-logo img');
+  await logo.evaluate(img => img.decode());
+  await expect(logo).toHaveCSS('object-fit', 'contain');
+  const box = await logo.boundingBox();
+  expect(box.width).toBeCloseTo(ref.logo[0], 0);
+  expect(box.height).toBeCloseTo(ref.logo[1], 0);
+  expect(box.x + box.width / 2).toBeCloseTo(first.x + first.width / 2, 0);
+
+  await page.keyboard.press('ArrowRight');
+  await expect(grid.nth(1)).toBeFocused();
+  expect(await grid.first().boundingBox()).toEqual(first);
+  await page.keyboard.press('ArrowDown');
+  await expect(below).toBeFocused();
+  await page.keyboard.press('ContextMenu');
+  await expect(below.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowDown');
+  // Não deixar o favorito roubar o foco do canal e consumir o próximo OK.
+  await expect(below).toBeFocused();
+  await expect(below).toHaveCSS('border-top-color', 'rgb(255, 255, 255)');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.guide-channels')).toBeFocused();
+  await page.evaluate(() => window.primeBack());
+  await expect(below).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.hero-actions .btn-primary')).toBeFocused();
+  await page.keyboard.press('ArrowDown'); // seletor do destaque
+  for (const section of ['Filmes em alta', 'Séries em alta', 'Canais']) {
+    await page.keyboard.press('ArrowDown');
+    const cards = page.locator('.rail-section').filter({ hasText: section }).locator('.rail > button');
+    await expect(cards.first()).toBeFocused();
+    await expect(cards.first()).toBeInViewport();
+    const image = cards.first().locator('img');
+    await image.evaluate(img => img.decode());
+    // Medir os dois vizinhos no mesmo quadro, mesmo durante o scroll-snap.
+    const [card, next, art] = await cards.evaluateAll(([a, b]) =>
+      [a, b, a.querySelector('img')].map(node => node.getBoundingClientRect().toJSON()));
+    expect(card.width).toBeCloseTo(ref.card, 0);
+    expect(card.height).toBeCloseTo(ref.card * 218 / 187, 0);
+    expect(next.left - card.right).toBeCloseTo(ref.railGap, 0);
+    expect(art.width).toBeCloseTo(card.width - 2, 0);
+    expect(art.height).toBeGreaterThan(.65 * card.height);
+    await expect(image).toHaveCSS('object-fit', 'contain');
+  }
+}
+
 // Saídas HDMI de 720p, 1080p e 4K. O WebView trabalha com pixels lógicos,
 // não com a resolução física anunciada pelo aparelho.
 for (const [device, model, width, height, scale] of [
@@ -937,13 +1049,15 @@ for (const [device, model, width, height, scale] of [
 ]) test.describe(`Encaixe HDMI — ${device}`, () => {
   test.use({ viewport: { width, height }, deviceScaleFactor: scale, isMobile: true,
     userAgent: `Mozilla/5.0 (Linux; ${model}; wv) AppleWebKit/537.36` });
-  test('login, QR e controle dentro da área visível', async ({ page }, info) => {
+  test('login, QR, cabeçalho e grades com as medidas do celular e navegação por controle', async ({ page }, info) => {
     if (device === 'TV Box') {
-      // Simular a ausência de inset nos WebViews anteriores ao Chromium 87.
+      // Padrões do Chromium 83: botões sem stretch, sem inset nem gap em Flex.
       await page.route(`${origin}/css/*.css`, route => {
         const file = new URL(route.request().url()).pathname.split('/').pop();
         const css = readFileSync(resolve(root, 'css', file), 'utf8');
-        return route.fulfill({ contentType: 'text/css', body: css.replace(/\binset:[^;{}]+;?/g, '') });
+        const defaults = file === 'base.css' ? `button{align-items:flex-start}
+          .header,.header-tools,.nav,.rail,.side-list{gap:0!important}` : '';
+        return route.fulfill({ contentType: 'text/css', body: defaults + css.replace(/\binset:[^;{}]+;?/g, '') });
       });
     }
     // O Stick também precisa ser reconhecido quando o firmware anuncia toque.
@@ -957,19 +1071,23 @@ for (const [device, model, width, height, scale] of [
     await expect(code).toHaveAttribute('role', 'img');
     await expect(code.locator('img')).toHaveJSProperty('naturalWidth', 1024);
     await expect(code).toHaveJSProperty('tabIndex', -1);
-    const safe = async selector => {
+    const safe = async (selector, side = .05) => {
       const rect = await page.locator(selector).boundingBox();
       expect(rect, selector).not.toBeNull();
-      expect(rect.x, selector).toBeGreaterThanOrEqual(.05 * width - 1);
+      expect(rect.x, selector).toBeGreaterThanOrEqual(side * width - 1);
       expect(rect.y, selector).toBeGreaterThanOrEqual(.05 * height - 1);
-      expect(rect.x + rect.width, selector).toBeLessThanOrEqual(.95 * width + 1);
+      expect(rect.x + rect.width, selector).toBeLessThanOrEqual((1 - side) * width + 1);
       expect(rect.y + rect.height, selector).toBeLessThanOrEqual(.95 * height + 1);
       return rect;
     };
     const card = await safe('.login-card');
     const users = await safe('.login-users');
     const enter = await safe('.login-btn');
-    const qr = await safe('.login-qr');
+    // A moldura original chega a 4,1% da borda. Todo o conteúdo do QR,
+    // inclusive os dizeres, precisa ficar nos 90% centrais.
+    const qr = await safe('.login-qr', .04);
+    await safe('.login-qr strong');
+    await safe('.login-qr span');
     const matrix = await safe('.login-qr-code');
     expect(card.x + card.width / 2).toBeCloseTo(width / 2, 0);
     expect(card.y + card.height / 2).toBeCloseTo(height / 2, 0);
@@ -997,8 +1115,7 @@ for (const [device, model, width, height, scale] of [
     }
     await page.keyboard.press('Enter');
     await expect(page.locator('.hero-actions .btn-primary')).toBeFocused();
-    await safe('.header .brand');
-    await safe('.header .avatar');
+    await checkPhoneLayout(page, width);
   });
 });
 

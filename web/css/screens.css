@@ -52,8 +52,8 @@
 .field:focus-within{border-color:#fff;background:rgba(255,255,255,.09);box-shadow:0 0 0 3px rgba(255,255,255,.10)}
 .field-ico{flex:0 0 3.5rem;display:grid;place-items:center;border-right:1px solid rgba(255,255,255,.16);color:#fff}
 .field-ico svg{width:1.15rem;height:1.15rem}
-.field-body{flex:1;display:flex;align-items:center;gap:.95rem;padding:0 1rem;min-width:0}
-.field-label{flex:0 0 auto;font-size:1rem;font-weight:500;color:#fff;letter-spacing:.01em}
+.field-body{flex:1;display:flex;align-items:center;padding:0 1rem;min-width:0}
+.field-label{margin-right:.95rem;flex:0 0 auto;font-size:1rem;font-weight:500;color:#fff;letter-spacing:.01em}
 .field input{
   flex:1;min-width:0;height:100%;border:0;background:none;outline:none;
   font-size:.9375rem;color:#fff;text-align:right;
@@ -85,26 +85,26 @@
 /* O atalho fica à esquerda, na altura de Entrar. A abertura da lista não
    altera o tamanho da tela nem força o formulário a rolar para o campo. */
 .login--fixed{
-  --users-w:clamp(10rem,50vw - 23rem,15rem);--users-gap:1.35rem;--card-pad:2.4rem;
+  --users-w:15rem;--users-gap:1.35rem;--card-pad:2.4rem;
   position:fixed;bottom:auto;width:100%;grid-template-columns:minmax(0,1fr);overflow:hidden;
 }
 .login-submit{position:relative;margin-top:.35rem;display:flex;gap:.8rem}
 .login-submit .login-btn{flex:1;min-width:0;margin:0}
 .login-users{
   position:absolute;top:0;right:calc(100% + var(--card-pad) + var(--users-gap));
-  width:var(--users-w);height:100%;display:flex;align-items:center;justify-content:center;gap:.72rem;
+  width:var(--users-w);height:100%;display:flex;align-items:center;justify-content:center;
   border:1px solid rgba(255,255,255,.48);border-radius:.55rem;
   background:linear-gradient(165deg,#303030,#121212);color:#fff;
   font-size:.96rem;letter-spacing:.09em;font-weight:700;
 }
-.login-users span{display:flex}
+.login-users span{display:flex;margin-right:.72rem}
 .login-users svg{width:1.35rem;height:1.35rem}
 /* Acesso rápido: painel de 266 × 330 no quadro de referência de 1376 × 768.
    Usar a unidade em para escalar o conjunto sem distorcer a matriz do QR. */
 .login-qr{
   position:absolute;left:calc(100% + 2.375rem);top:calc(50% - 1em);transform:translateY(-50%);
   display:flex;flex-direction:column;align-items:center;width:16.625em;height:20.625em;padding-top:1.4375em;
-  font-size:1.163vw;font-size:min(1rem,1.163vw);white-space:nowrap;user-select:none;border-radius:1.45em;
+  font-size:1rem;white-space:nowrap;user-select:none;border-radius:1.45em;
   background:radial-gradient(105% 120% at 10% 0%,#2b2b2b,transparent 85%),linear-gradient(165deg,#181818,#0c0c0c);
   box-shadow:inset 0 0 0 .125em rgba(255,255,255,.54);
 }
@@ -134,13 +134,16 @@ a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
 .login--compact .login-card{padding:1.25rem var(--card-pad)}
 .login--compact .login-sub{margin-bottom:1rem}
 .login--compact .field,.login--compact .login-btn{height:3.1rem}
+/* Manter o formulário central, sem perder os atalhos nas bordas das
+   janelas estreitas: 48% + 2 × (19,35% + 1,6%) deixa 5% em cada lado. */
 @media (max-width:900px){
-  .login-qr{left:calc(100% + var(--users-gap))}
-  .login--fixed > .login-card{max-width:55vw}
+  .login--fixed{--users-w:19.35vw;--users-gap:1.6vw}
+  .login-qr{left:calc(100% + var(--users-gap));font-size:1.163vw}
+  .login--fixed > .login-card{max-width:48vw}
 }
 @media (max-width:780px){
-  .login--fixed{--users-w:19.35vw;--users-gap:1.6vw}
-  .login-users{font-size:.85rem;gap:.5rem}
+  .login-users{font-size:.85rem}
+  .login-users span{margin-right:.5rem}
 }
 @media (max-width:530px){
   .login--fixed{--users-w:10rem;padding-right:28vw}
@@ -153,7 +156,7 @@ a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
   .login--stacked > .login-card{max-width:94vw}
   .login--stacked .login-qr{font-size:var(--qr-unit);left:50%;top:calc(100% + 1.35em);transform:translateX(-50%)}
 }
-.login--short .login-card{padding-block:.9rem}
+.login--short .login-card{padding-top:.9rem;padding-bottom:.9rem}
 .login--short .login-title{font-size:2.35rem}
 .login--short .login-sub,.login--short .login-note{margin:.3rem 0}
 .login--short .login-foot,.login--short .login-msg{margin-top:.38rem}
@@ -195,15 +198,17 @@ a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
   letter-spacing:-.005em;text-transform:uppercase;color:#fff;margin-bottom:.65rem;
   text-shadow:0 .4rem 2rem rgba(0,0,0,.55);
 }
-.hero-meta{display:flex;align-items:center;min-width:0;gap:.55rem;font-size:.875rem;color:#dcdcdc;margin-bottom:.7rem}
-.hero-meta .sep{color:rgba(255,255,255,.35)}
+.hero-meta{display:flex;align-items:center;min-width:0;font-size:.875rem;color:#dcdcdc;margin-bottom:.7rem}
+.hero-meta .sep{margin:0 .55rem;color:rgba(255,255,255,.35)}
 .hero-meta .cert{max-width:8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid rgba(255,255,255,.5);border-radius:.2rem;padding:0 .3rem;font-size:.75rem;line-height:1.35}
 .hero-plot{overflow-wrap:anywhere;font-size:.9375rem;line-height:1.55;color:#c8c8c8;max-width:33rem;margin-bottom:1.3rem;
   display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.hero-actions{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}
-.hero-dots{display:flex;gap:.45rem;margin-top:1.6rem}
+.hero-actions{display:flex;flex-wrap:wrap;align-items:center}
+.hero-actions>.btn+.btn{margin-left:.75rem}
+.hero-dots{display:flex;margin-top:1.6rem}
+.hero-dots button+button{margin-left:.45rem}
 .hero-dots button{position:relative;width:.45rem;height:.28rem;border-radius:1rem;background:rgba(255,255,255,.28);transition:all var(--t) var(--ease)}
-.hero-dots button::before{content:'';position:absolute;inset:-.65rem -.18rem}
+.hero-dots button::before{content:'';position:absolute;top:-.65rem;right:-.18rem;bottom:-.65rem;left:-.18rem}
 .hero-dots button.is-focus{box-shadow:0 0 0 .14rem #000,0 0 0 .22rem #fff}
 [aria-busy=true] .btn-primary{opacity:.7;cursor:progress}
 .hero-dots button.is-active{width:1.6rem;background:#fff}
@@ -250,7 +255,7 @@ a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
   transition:background var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease);
 }
 .ep:hover{background:rgba(255,255,255,.05);border-color:var(--line)}
-.ep.is-selected,.ep:focus-visible{background:rgba(255,255,255,.09);border-color:var(--line-3)}
+.ep.is-selected,.ep:focus{background:rgba(255,255,255,.09);border-color:var(--line-3)}
 .ep-thumb{flex:0 0 7.5rem;width:7.5rem;aspect-ratio:16/9;border-radius:.4rem;overflow:hidden;background:#151515;position:relative}
 .ep-thumb img{width:100%;height:100%;object-fit:cover;filter:grayscale(.3)}
 .ep-num{position:absolute;right:0;bottom:0;left:0;padding:.2rem .35rem;font-size:.625rem;background:linear-gradient(180deg,transparent,rgba(0,0,0,.8));color:#fff;font-weight:600;letter-spacing:.05em}
@@ -282,35 +287,35 @@ a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
 .search-count{font-size:.6875rem;color:var(--txt-3);margin-left:.5rem;letter-spacing:.05em}
 /* Mantém a mesma hierarquia nos WebViews estreitos, sem sobrepor navegação e busca. */
 @media (max-width:920px){
-  .header{gap:1.2rem}
+  .nav{margin:0 1.2rem}
   .nav a{padding:0 .85rem}
   .search-field{width:12rem;min-width:0}
   .search-field input{min-width:0}
 }
 @media (max-width:760px){
   :root{--card-columns:4;--shell-x:1.7rem;--sidebar-w:16rem;--gutter:1rem}
-  .header{gap:1rem}
-  .header-tools{gap:.5rem}
-  .nav{overflow-x:auto;scrollbar-width:none;padding:.25rem}
+  .header-tools>*+*{margin-left:.5rem}
+  .nav{margin:0 1rem;overflow-x:auto;scrollbar-width:none;padding:.25rem}
   .nav::-webkit-scrollbar{display:none}
   .nav a{padding:0 .64rem}
   .search-field{padding:0;justify-content:center;width:2.6rem}
   .search-field input{display:none}
   .shell--home{--shell-x:3rem}
-  .hero-title{font-size:min(3.9rem,7vw)}
   .sidebar{padding-right:.9rem}
 }
+@media (max-width:585px){.hero-title{font-size:7vw}}
 @media (max-width:580px){
   :root{--card-columns:3;--shell-x:1.25rem;--sidebar-w:13rem;--gutter:.8rem}
   .shell--home{--shell-x:1.65rem}
-  .hero-meta{gap:.4rem}
+  .hero-meta .sep{margin:0 .4rem}
   .hero-plot{max-width:80%}
   .hero-actions .btn,.detail-actions .btn{padding:0 .9rem}
   .detail-hero{gap:1.1rem}
   .detail-poster{flex-basis:26vw;width:26vw}
   .detail-title{font-size:2.2rem}
   .brand{font-size:1.9rem}
-  .side-cat{padding:.35rem .4rem;gap:.3rem;font-size:.75rem}
+  .side-cat{padding:.35rem .4rem;font-size:.75rem}
+  .side-cat .side-count{margin-left:.3rem}
   .ch-card{padding:.45rem .55rem .55rem}
   .ch-logo img{max-height:3.2rem}
   .side-search{padding:0 .5rem}
@@ -324,37 +329,3 @@ a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
   .loading-screen .login-card{padding:1.25rem 1.65rem}
   .hero{padding-top:calc(var(--header-h) + .6rem);min-height:0}
 }
-
-/* Android TV, Box e Stick: as medidas do WebView vêm em pixels lógicos.
-   Escalar pela saída HDMI, sem o piso de celular nem o teto de desktop. */
-html.tv-ui{
-  font-size:1.163vw;font-size:min(1.163vw,2.2vh);
-  --shell-x:5.5vw;--header-h:calc(3rem + 10vh);
-}
-.tv-ui .shell--home{--shell-x:5.5vw}
-.tv-ui .header{gap:1.2rem}
-.tv-ui .detail-close{top:5vh}
-.tv-ui .search-top{padding:5vh var(--shell-x) 1.2rem}
-.tv-ui .search-body{padding:1rem var(--shell-x) 5vh}
-.tv-ui .sidebar,.tv-ui .catalog-main,.tv-ui .shell-body{scroll-padding-bottom:5vh}
-
-/* Reservar os dois lados antes de dimensionar o cartão. A primeira coluna
-   recebe USUÁRIOS na altura de ENTRAR e a última contém o QR inteiro. */
-.tv-ui .login--fixed{
-  --users-w:19vw;--users-gap:1.5vw;
-  padding:0 var(--shell-x);grid-column-gap:var(--users-gap);
-  grid-template-columns:var(--users-w) minmax(0,1fr) var(--users-w);
-  grid-template-rows:minmax(0,1fr);
-}
-.tv-ui .login--fixed>.login-card{grid-area:1/2;width:100%;min-width:0;max-width:none}
-.tv-ui .login-users{position:absolute;height:100%;font-size:.96rem}
-.tv-ui .login-qr{
-  grid-area:1/3;position:relative;left:auto;top:auto;transform:translateY(-1em);
-  width:100%;height:calc(var(--users-w) * 330 / 266);font-size:1.14vw;
-}
-/* O tamanho mínimo de fonte do firmware não deve aumentar a matriz. */
-.tv-ui .login-qr-code{
-  --side:calc(var(--users-w) * 214 / 266);
-  width:var(--side);height:var(--side);left:calc(50% - var(--side) / 2);bottom:7.88%;
-}
-.tv-ui .users-panel{max-height:88%}

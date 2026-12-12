@@ -4,9 +4,13 @@
 *,*::before,*::after{box-sizing:border-box}
 html{
   font-size:1.163vw;
-  font-size:clamp(10.5px, 1.163vw, 23px);
   -webkit-text-size-adjust:100%;
+  -webkit-tap-highlight-color:transparent;
+  accent-color:var(--focus);
 }
+/* Mesmos limites de clamp(10.5px, 1.163vw, 23px), inclusive no WebView antigo. */
+@media (max-width:902px){html{font-size:10.5px}}
+@media (min-width:1978px){html{font-size:23px}}
 html,body{height:100%}
 body{
   margin:0;
@@ -46,7 +50,7 @@ ul{margin:0;padding:0;list-style:none}
 @media (prefers-reduced-motion:reduce){#splash.is-ready{animation-duration:1ms}}
 
 /* ------------------------------------------------------------------ app -- */
-/* Quatro bordas explícitas: WebViews de TV antigos não reconhecem inset. */
+/* Quatro bordas explícitas: WebViews antigos não reconhecem inset. */
 .app{position:relative;height:100vh;height:100dvh;width:100%;overflow:hidden}
 .screen{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;overflow:hidden}
 .overlays{position:absolute;top:0;right:0;bottom:0;left:0;pointer-events:none;z-index:200}
@@ -72,21 +76,24 @@ ul{margin:0;padding:0;list-style:none}
 .header{
   position:absolute;top:0;left:0;right:0;z-index:30;
   height:var(--header-h);
-  display:flex;align-items:center;gap:2.25rem;
+  display:flex;align-items:center;
   padding:0 var(--shell-x);
   background:linear-gradient(180deg,rgba(7,7,7,.92) 0%,rgba(7,7,7,.55) 62%,rgba(7,7,7,0) 100%);
 }
 .header.is-solid{background:rgba(9,9,9,.94);border-bottom:1px solid var(--line);backdrop-filter:blur(1.25rem)}
 
 .brand{
-  display:flex;align-items:center;
+  display:flex;align-items:center;flex:none;
   font-family:var(--f-brand);font-size:2.25rem;letter-spacing:.055em;
   line-height:1;color:#fff;white-space:nowrap;user-select:none;
   transition:opacity var(--t-fast) var(--ease);
 }
 .brand:hover{opacity:.82}
 
-.nav{display:flex;align-items:center;gap:.35rem;flex:1 1 auto;min-width:0}
+/* Em versões que só aceitam gap em Grid, a margem mantém exatamente a
+   mesma distância entre marca, menu e ferramentas, sem detectar aparelho. */
+.nav{display:flex;align-items:center;flex:1 1 auto;min-width:0;margin:0 2.25rem}
+.nav a+a{margin-left:.35rem}
 .nav a{
   position:relative;display:inline-flex;align-items:center;
   height:2.6rem;padding:0 1.15rem;border-radius:2rem;
@@ -96,12 +103,13 @@ ul{margin:0;padding:0;list-style:none}
 }
 .nav a:hover{color:#fff;background:rgba(255,255,255,.07)}
 .nav a.is-active{background:#fff;color:#0a0a0a;font-weight:600}
-.nav a:focus-visible,.nav a.is-focus{box-shadow:var(--focus-glow)}
+.nav a:focus{box-shadow:var(--focus-glow)}
 
-.header-tools{display:flex;align-items:center;gap:1.1rem;flex:0 0 auto}
+.header-tools{display:flex;align-items:center;flex:0 0 auto}
+.header-tools>*+*{margin-left:1.1rem}
 
 .search-field{
-  display:flex;align-items:center;gap:.6rem;
+  display:flex;align-items:center;
   height:2.6rem;padding:0 .95rem;min-width:11.5rem;
   border-radius:2rem;border:1px solid var(--line);
   background:rgba(255,255,255,.05);
@@ -110,7 +118,7 @@ ul{margin:0;padding:0;list-style:none}
 .search-field:focus-within{border-color:var(--line-3);background:rgba(255,255,255,.08);box-shadow:0 0 0 3px rgba(255,255,255,.07)}
 .search-field svg{flex:0 0 auto;width:1rem;height:1rem;color:var(--txt-2)}
 .search-field input{
-  width:100%;border:0;background:none;outline:none;
+  margin-left:.6rem;width:100%;border:0;background:none;outline:none;
   font-size:.875rem;color:var(--txt);
 }
 .search-field input::placeholder{color:var(--txt-3)}
@@ -158,7 +166,8 @@ ul{margin:0;padding:0;list-style:none}
 
 .section-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.85rem}
 .section-title{font-size:1.375rem;font-weight:600;letter-spacing:-.01em;color:#fff}
-.section-link{display:inline-flex;align-items:center;gap:.35rem;font-size:.8125rem;color:var(--txt-2)}
+.section-link{display:inline-flex;align-items:center;font-size:.8125rem;color:var(--txt-2)}
+.section-link>span{margin-left:.35rem}
 .section-link:hover{color:#fff}
 
 /* ---------------------------------------------------------- utilitários -- */

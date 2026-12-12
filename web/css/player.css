@@ -160,6 +160,3 @@
   .player-controls,.vol{gap:.2rem}
   .vol input{width:4rem}
 }
-
-/* Somente os controles entram na margem de segurança, nunca o sinal. */
-.tv-ui .player-hud{top:4vh;right:4vw;bottom:4vh;left:4vw}

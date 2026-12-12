@@ -259,13 +259,16 @@ export class XtreamClient {
 
   async liveStreams() {
     const data = await this.request('get_live_streams');
-    return list(data, 'stream_id', (s, i) => ({
-      num: Number(s.num) || i + 1,
-      name: clean(s.name) || `Canal ${i + 1}`,
-      logo: this.image(s.stream_icon),
-      epgChannelId: clean(s.epg_channel_id || s.tvg_id).toLowerCase(),
-      ...category(s),
-    }));
+    return list(data, 'stream_id', (s, i) => {
+      const [logo = '', ...alternatives] = this.imageList([s.stream_icon, s.tvg_logo, s.logo]);
+      return {
+        num: Number(s.num) || i + 1,
+        name: clean(s.name) || `Canal ${i + 1}`,
+        logo, ...(alternatives.length ? { otherImages: alternatives } : {}),
+        epgChannelId: clean(s.epg_channel_id || s.tvg_id).toLowerCase(),
+        ...category(s),
+      };
+    });
   }
 
   async epg(id, full = false, limit = 6) {

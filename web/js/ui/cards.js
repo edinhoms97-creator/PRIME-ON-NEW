@@ -16,6 +16,13 @@ export function artwork(sources, alt = '', eager = false) {
   return node;
 }
 
+// A mesma arte no carrossel e na grade. A próxima URL só é solicitada se
+// a anterior falhar; todas vêm do próprio item já normalizado na playlist.
+function cardArt(item, label, saved) {
+  return artwork([item.logo, item.poster, ...(item.otherImages || []),
+    item.backdrop, ...(item.altBackdrops || []), saved], label);
+}
+
 function updateWatchButton(btn, key, on) {
   const live = key.startsWith('live:');
   btn.classList.toggle('is-on', on);
@@ -49,7 +56,7 @@ function watchButton(key) {
 
 export function channelCard(ch, { onOpen }) {
   const key = `live:${ch.id}`;
-  const logo = artwork([ch.logo], ch.name);
+  const logo = cardArt(ch, ch.name);
   const initials = ch.name.replace(/[^A-Za-zÀ-Ú0-9 ]/g, '').trim().slice(0, 3).toUpperCase();
   return h('button', {
     class: 'ch-card', focusable: true, ...cardKey(key), 'aria-label': `Assistir ${ch.name}`,
@@ -69,7 +76,7 @@ export function posterCard(item, { kind, onOpen }) {
   const series = kind === 'series';
   const tag = series ? [item.seasons?.length && `T${item.seasons.length}`, item.cert].filter(Boolean).join(' • ')
     : item.rating && `★ ${Number(item.rating).toFixed(1)}`;
-  const image = artwork([item.poster, item.backdrop], item.title);
+  const image = cardArt(item, item.title);
   return h('button', {
     class: `poster-card ${series ? 'poster-series' : 'poster-movies'} ${item.baked ? 'baked' : ''}`,
     focusable: true, ...cardKey(key), title: item.title, 'aria-label': item.title,
@@ -88,13 +95,15 @@ export function tileCard(item, { onOpen }) {
     class: `tile-card ${item.kind === 'live' ? 'is-logo' : ''}`,
     focusable: true, ...cardKey(item.key), title: item.title, onClick: () => onOpen(item),
   },
-    h('div', { class: 'tile' }, artwork([item.poster, item.backdrop], item.title),
+    h('div', { class: 'tile' }, cardArt(item, item.title),
       h('span', { class: 'missing-art', html: icon(item.kind === 'live' ? 'tv' : 'film') })),
     h('span', { class: 'tile-label truncate' }, item.title),
     watchButton(item.key));
 }
 
 export function histCard(entry, { onOpen }) {
+  // A URL do histórico pode ter expirado desde a última atualização.
+  const channel = entry.kind === 'live' && store.catalog.live.items.find(ch => ch.id === entry.id);
   const pct = Math.round((entry.progress || 0) * 100);
   const rest = entry.dur ? Math.max(0, Math.round((entry.dur - entry.pos) / 60)) : 0;
   const label = entry.kind === 'live' ? 'Ao vivo' : rest ? `${rest} min restantes` : `${pct}%`;
@@ -103,7 +112,7 @@ export function histCard(entry, { onOpen }) {
     focusable: true, ...cardKey(entry.key), title: entry.title, onClick: () => onOpen(entry),
   },
     h('div', { class: 'hist' },
-      artwork([entry.poster], entry.title),
+      cardArt(channel || entry, entry.title, entry.poster),
       h('div', { class: 'hist-bar' }, h('i', { style: { width: `${pct}%` } }))),
     h('div', { class: 'hist-label' }, h('b', {}, entry.title), h('span', {}, label)));
 }

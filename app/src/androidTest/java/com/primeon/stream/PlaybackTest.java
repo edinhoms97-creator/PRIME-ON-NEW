@@ -94,9 +94,11 @@ public final class PlaybackTest {
                         return new MockResponse().setResponseCode(401);
                     }
                     String action = url.queryParameter("action");
+                    String art = AppClient.START.replace("index.html", "assets/img/");
                     String data = "[]";
                     if (action == null) data = "{\"user_info\":{\"auth\":1,\"status\":\"Active\"}}";
-                    if ("get_live_streams".equals(action)) data = "[{\"stream_id\":8,\"name\":\"TV local\"}]";
+                    if ("get_live_streams".equals(action)) data = "[{\"stream_id\":8,\"name\":\"TV local\","
+                            + "\"stream_icon\":\"" + art + "logo-espn.png\"}]";
                     if ("get_simple_data_table".equals(action)) {
                         long now = System.currentTimeMillis() / 1000;
                         data = "{\"epg_listings\":[{\"title\":\"Jornal local\",\"start_timestamp\":" + (now - 1500)
@@ -104,9 +106,8 @@ public final class PlaybackTest {
                                 + (now + 300) + ",\"stop_timestamp\":" + (now + 4500) + "}]}";
                     }
                     if ("get_vod_streams".equals(action)) data = "[{\"stream_id\":7,\"name\":\"" + TITLE
-                            + "\",\"container_extension\":\"mp4\"}]";
+                            + "\",\"container_extension\":\"mp4\",\"stream_icon\":\"" + art + "poster-o-confronto.jpg\"}]";
                     if ("get_vod_info".equals(action)) {
-                        String art = AppClient.START.replace("index.html", "assets/img/");
                         data = "{\"info\":{\"plot\":\"Ficha local\",\"backdrop_path\":[\"" + art + "poster-o-confronto.jpg\"],"
                                 + "\"fanart\":\"" + art + "hist-1.jpg\"}}";
                     }
@@ -134,6 +135,12 @@ public final class PlaybackTest {
                 await("foco inicial da Home", "document.activeElement === document.querySelector('.hero-actions .btn-primary')");
                 js("document.querySelector('.tile-card').focus({preventScroll:true})");
                 await("foco no card", "document.activeElement === document.querySelector('.tile-card')");
+                await("marca separada de Home e capa com área visível", "(() => {"
+                        + "const img = document.querySelector('.tile-card img');"
+                        + "return document.querySelector('.brand').getBoundingClientRect().right"
+                        + " < document.querySelector('[data-nav=home]').getBoundingClientRect().left"
+                        + " && img?.naturalWidth > 0 && img.width >= img.closest('button').clientWidth - 1"
+                        + " && img.height > 0; })()");
                 // Entregar o OK do controle ao WebView real, sem simular o gesto em JS.
                 app.onActivity(activity -> activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)));
                 String added = "document.querySelector('.tile-card .wl-btn')?.getAttribute('aria-pressed') === 'true'";
@@ -179,7 +186,10 @@ public final class PlaybackTest {
                 assertEquals(requests, panel.getRequestCount());
                 phase("guia");
                 js("document.querySelector('[data-nav=tv]').click()");
-                await("canal", "!!document.querySelector('.ch-card')");
+                await("card e logo do canal sem redução", "(() => {"
+                        + "const img = document.querySelector('.ch-logo img');"
+                        + "return img?.naturalWidth > 0 && img.width >= Math.min(img.naturalWidth, img.closest('button').clientWidth * .6)"
+                        + " && img.height > 0 && getComputedStyle(img).objectFit === 'contain'; })()");
                 js("document.querySelector('.ch-card').click()");
                 String guide = "document.querySelector('.is-preview .guide-now')?.textContent === 'Jornal local'"
                         + " && document.querySelector('.guide-epg')?.textContent.includes('Esporte local')"

@@ -115,7 +115,3 @@
   .guide-category,.guide-summary{font-size:.82rem}
   .is-preview .signal-clock,.is-preview .signal-tag{display:none}
 }
-
-/* O guia recua nas TVs que cortam as bordas. A prévia nativa acompanha a
-   posição medida pelo WebView, sem alterar o vídeo em tela cheia. */
-.tv-ui .player.is-preview .guide{--guide-x:5.5vw;top:2vh;bottom:2.5vh}

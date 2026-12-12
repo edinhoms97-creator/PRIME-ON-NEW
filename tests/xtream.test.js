@@ -242,6 +242,21 @@ test('wallpapers da lista e da ficha, IDs públicos e nomes originais de painéi
   assert.equal(movie.altBackdrops, undefined);
 });
 
+test('logos de canal: preserva a original e só aceita alternativas de imagem válidas', async t => {
+  const client = make();
+  t.mock.method(client, 'request', async () => [
+    { stream_id: '1', stream_icon: '/original.png', tvg_logo: ['/original.png', { url: '/alternativa.png' }] },
+    { stream_id: '2', stream_icon: '0', logo: JSON.stringify({ src: '/canal.png' }) },
+    { stream_id: '3', stream_icon: 'javascript:void(0)', logo: '/privada.jpg?a=1&amp;password=x' },
+  ]);
+  const [first, second, none] = await client.liveStreams();
+  assert.equal(first.logo, client.image('/original.png'));
+  assert.deepEqual(first.otherImages, [client.image('/alternativa.png')]);
+  assert.equal(second.logo, client.image('/canal.png'));
+  assert.equal(none.logo, '');
+  assert.equal(none.otherImages, undefined);
+});
+
 test('ficha em texto e movie_data em lista: preserva a ordem das fontes e não usa artes autenticadas', async t => {
   const client = make();
   t.mock.method(client, 'request', async () => ({

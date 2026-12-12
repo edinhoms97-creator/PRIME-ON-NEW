@@ -48,11 +48,17 @@ public final class MainActivity extends Activity {
         player = new NativePlayer(stage, web);
         WebView.setWebContentsDebuggingEnabled(false);
         web.setBackgroundColor(Color.TRANSPARENT);
+        // O foco pertence ao item dentro do WebView, não à moldura do sistema.
+        if (Build.VERSION.SDK_INT >= 26) web.setDefaultFocusHighlightEnabled(false);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccess(false);
+        // Um único viewport. A capacidade de abrir o QR não controla a escala.
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(false);
+        settings.setTextZoom(100);
         settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
@@ -68,13 +74,6 @@ public final class MainActivity extends Activity {
         boolean touch = pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
                 && config.touchscreen != Configuration.TOUCHSCREEN_NOTOUCH;
         quickAccess = supportsQuickAccess(config.uiMode, touch, tv || config.navigation == Configuration.NAVIGATION_DPAD);
-        if (!quickAccess) {
-            // Respeitar a largura real do WebView (meta viewport), sem aplicar
-            // também a ampliação de texto do firmware sobre a escala da TV.
-            settings.setUseWideViewPort(true);
-            settings.setLoadWithOverviewMode(false);
-            settings.setTextZoom(100);
-        }
         web.setWebViewClient(new AppClient(getAssets(), quickAccess, () -> {
             rendererLost = true;
             player.release();

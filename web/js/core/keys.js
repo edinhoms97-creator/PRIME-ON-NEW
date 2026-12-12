@@ -18,7 +18,9 @@ function visible(node) {
 }
 
 function candidates(scope) {
-  return [...(scope || document).querySelectorAll(SEL)].filter(visible);
+  // As setas navegam de card em card, não para a estrela de um favorito.
+  // O atalho interno continua acessível por toque, Tab ou OK longo no card.
+  return [...(scope || document).querySelectorAll(`${SEL}:not(.wl-btn)`)].filter(visible);
 }
 
 function center(r) { return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
