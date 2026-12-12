@@ -4,7 +4,7 @@ Player Xtream Codes para Android e Android TV, com a mesma interface disponível
 
 ## Instalar e começar
 
-1. Use o **`PRIME-ON-1.1.2-release.apk`** assinado, para Android 7.0 ou mais recente com Android System WebView atualizado. Não é necessário extrair o APK.
+1. **[Baixar PRIME ON 1.1.2 — APK release assinado (4,14 MB)](./downloads/PRIME-ON-1.1.2-release.apk?raw=true)**. Para Android 7.0 ou mais recente com Android System WebView atualizado. Não é necessário extrair o APK.
 2. **Se já instalou o 1.0.0 original**, leia a seção de assinatura abaixo antes de continuar. A versão de teste `.debug` pode permanecer instalada.
 3. Abra o APK no dispositivo ou use `adb install PRIME-ON-1.1.2-release.apk`.
 4. Na tela **Xtream Codes**, informe o host ou a URL base do painel, usuário e senha nos campos separados. São aceitos porta, subpasta e o sufixo `player_api.php` ou `get.php`. Sem esquema, o app tenta HTTPS. Use o endereço final do servidor: a API não encaminha credenciais em redirecionamentos.
@@ -109,4 +109,4 @@ npm run test:ui
 - `web/js/screens/` e `web/js/ui/`: telas, cards, grades, busca, integração de reprodução e controles.
 - `web/css/` e `web/assets/`: estilos e recursos visuais da interface. Licenças de fontes em `web/assets/fonts/`; licenças das bibliotecas de mídia são copiadas pelo build para `vendor/`.
 - `app/src/main/`: manifesto, recursos Android, Activity, WebView local, sessão e reprodução nativa.
-- `tests/`, `app/src/androidTest/`, `scripts/` e `.github/workflows/`: verificações e automação. Binários gerados, APK de origem e chaves ficam fora do Git.
+- `tests/`, `app/src/androidTest/`, `scripts/` e `.github/workflows/`: verificações e automação. Somente o APK de distribuição aprovado fica em `downloads/`. Os demais binários, o APK de origem e as chaves ficam fora do Git.
