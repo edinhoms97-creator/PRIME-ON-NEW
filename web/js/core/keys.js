@@ -135,6 +135,40 @@ export function initKeyboard({ onEscape, onEnter } = {}) {
       const list = candidates(scope);
       if (!list.length) return;
       const from = active && active.matches?.(SEL) ? active : null;
+      // A lista de categorias pode estar rolada muito abaixo da primeira
+      // linha da grade (Favoritos/Watch List). Não usar distância espacial
+      // global aqui: ela pode escolher a pesquisa ou o cabeçalho.
+      const split = !scope && from?.closest('.shell-body--split');
+      if (split && dir === 'right' && from.matches('.side-cat')) {
+        const main = split.querySelector('.catalog-main');
+        const area = main?.getBoundingClientRect();
+        const cards = [...main.querySelectorAll(`.grid > ${SEL}:not(.wl-btn)`)].filter(visible);
+        const inView = cards.filter(card => {
+          const r = card.getBoundingClientRect();
+          return r.bottom > area.top && r.top < area.bottom;
+        });
+        const options = inView.length ? inView : cards;
+        if (options.length) {
+          const left = Math.min(...options.map(card => card.getBoundingClientRect().left));
+          const y = center(from.getBoundingClientRect()).y;
+          const firstColumn = options.filter(card => Math.abs(card.getBoundingClientRect().left - left) < 2);
+          firstColumn.sort((a, b) => Math.abs(center(a.getBoundingClientRect()).y - y) - Math.abs(center(b.getBoundingClientRect()).y - y));
+          focusEl(firstColumn[0]);
+        }
+        e.preventDefault();
+        return;
+      }
+      if (split && dir === 'left' && from?.matches(`.grid > ${SEL}`)) {
+        const grid = from.parentElement;
+        const box = from.getBoundingClientRect();
+        const hasLeft = [...grid.children].some(node => {
+          if (node === from || !node.matches(SEL) || !visible(node)) return false;
+          const r = node.getBoundingClientRect();
+          return r.right <= box.left + 2 && r.bottom > box.top && r.top < box.bottom;
+        });
+        const category = split.querySelector('.side-cat.is-active');
+        if (!hasLeft && category) { e.preventDefault(); focusEl(category); return; }
+      }
       // Ao subir, preferir a linha anterior, mesmo que esteja fora da tela.
       // O cabeçalho fixo só deve receber foco quando não há linha acima.
       const group = dir === 'up' && from?.closest('.grid, .shell--home .shell-body');

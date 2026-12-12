@@ -2045,3 +2045,34 @@ test('pastas de TV mudam sem esperar EPG e descartam consultas das pastas atrave
     expect(calls.filter(id => id === '300')).toHaveLength(firstCount);
   } finally { gate.resolve(); }
 });
+
+for (const [width, height] of [[640, 360], [1280, 720], [1920, 1080]]) {
+  test(`controle entra nos Favoritos e nas Watch Lists sem focar pesquisa (${width}x${height})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(`${origin}/index.html?demo=1`);
+    for (const [route, category, card] of [
+      ['tv', 'fav', '.ch-card'], ['filmes', 'watchlist', '.poster-card'], ['series', 'watchlist', '.poster-card'],
+    ]) {
+      await go(page, route);
+      const target = page.locator(card).first();
+      await expect(target).toBeVisible();
+      await target.focus();
+      await page.keyboard.press('ContextMenu');
+      await expect(target.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
+      const folder = page.locator(`[data-cat="${category}"]`);
+      await folder.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator(card)).toHaveCount(1);
+      await expect(folder).toBeFocused();
+      await page.keyboard.press('ArrowRight');
+      await expect(page.locator(card).first()).toBeFocused();
+      await page.keyboard.press('ArrowLeft');
+      await expect(folder).toBeFocused();
+    }
+    await go(page, 'watchlist');
+    await expect(page.locator('.poster-card')).toHaveCount(2);
+    await page.locator('.poster-card').first().focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('.poster-card').last()).toBeFocused();
+  });
+}
