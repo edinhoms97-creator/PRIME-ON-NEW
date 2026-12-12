@@ -1,6 +1,7 @@
 import { demoSession, loadCatalog, needsRefresh, refreshCatalog } from './api/provider.js';
 import { XtreamError } from './api/xtream.js';
 import { CATALOG_TTL } from './core/cache.js';
+import { television } from './core/device.js';
 import { qs, clear } from './core/dom.js';
 import { initKeyboard } from './core/keys.js';
 import { router } from './core/router.js';
@@ -24,6 +25,7 @@ import { loadingScreen } from './ui/states.js';
  * Router → telas, sessão, catálogo, teclado e atalhos globais.
  */
 
+document.documentElement.classList.toggle('tv-ui', television);
 const screenEl = qs('#screen');
 let mounted = null;
 

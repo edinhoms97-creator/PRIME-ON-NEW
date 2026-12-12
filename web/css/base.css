@@ -3,6 +3,7 @@
    ========================================================================== */
 *,*::before,*::after{box-sizing:border-box}
 html{
+  font-size:1.163vw;
   font-size:clamp(10.5px, 1.163vw, 23px);
   -webkit-text-size-adjust:100%;
 }
@@ -36,7 +37,7 @@ ul{margin:0;padding:0;list-style:none}
 
 /* Arte de abertura proporcional; só a moldura externa pode sair da tela. */
 #splash{
-  position:fixed;inset:0;z-index:1000;width:100%;height:100%;
+  position:fixed;top:0;right:0;bottom:0;left:0;z-index:1000;width:100%;height:100%;
   object-fit:cover;object-position:center;background:#000;user-select:none;
 }
 #splash.is-ready{animation:splashOut 180ms ease-out 900ms forwards}
@@ -45,21 +46,22 @@ ul{margin:0;padding:0;list-style:none}
 @media (prefers-reduced-motion:reduce){#splash.is-ready{animation-duration:1ms}}
 
 /* ------------------------------------------------------------------ app -- */
+/* Quatro bordas explícitas: WebViews de TV antigos não reconhecem inset. */
 .app{position:relative;height:100vh;height:100dvh;width:100%;overflow:hidden}
-.screen{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden}
-.overlays{position:absolute;inset:0;pointer-events:none;z-index:200}
+.screen{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;overflow:hidden}
+.overlays{position:absolute;top:0;right:0;bottom:0;left:0;pointer-events:none;z-index:200}
 .overlays>*{pointer-events:auto}
 
 /* atmosfera de fundo (imagem desfocada, como nas referências) */
 .atmosphere{
-  position:absolute;inset:0;z-index:0;pointer-events:none;
+  position:absolute;top:0;right:0;bottom:0;left:0;z-index:0;pointer-events:none;
   background:
     radial-gradient(120% 80% at 78% -10%,rgba(255,255,255,.075),transparent 60%),
     radial-gradient(80% 60% at 0% 100%,rgba(255,255,255,.035),transparent 65%),
     var(--bg);
 }
 .atmosphere::after{
-  content:'';position:absolute;inset:-6%;
+  content:'';position:absolute;top:-6%;right:-6%;bottom:-6%;left:-6%;
   background-image:url('../assets/img/hero.jpg');
   background-size:cover;background-position:center 40%;
   filter:blur(3rem) saturate(0) brightness(.45);

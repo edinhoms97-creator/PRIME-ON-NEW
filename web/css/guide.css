@@ -6,11 +6,11 @@
    um fundo opaco por cima dela, nem bordas que escondam os cantos do vídeo. */
 .native-player .player.is-preview{background:transparent}
 .guide{
-  position:absolute;inset:0;display:flex;flex-direction:column;
+  position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;
   --guide-gap:1.35rem;--guide-x:var(--shell-x);--guide-list:36%;
   font-variant-numeric:tabular-nums;
 }
-.guide-head{display:flex;gap:1rem;align-items:center;flex:none;height:min(var(--header-h),13vh);padding:0 var(--guide-x)}
+.guide-head{display:flex;gap:1rem;align-items:center;flex:none;height:13vh;height:min(var(--header-h),13vh);padding:0 var(--guide-x)}
 .guide-brand{font-family:var(--f-brand);font-size:2.25rem;line-height:1;letter-spacing:.055em;cursor:pointer}
 .guide-live{display:flex;align-items:center;gap:.52rem;padding-left:1rem;border-left:1px solid var(--line-3);font-size:.9rem;letter-spacing:.2em}
 .guide-live .pulse{background:#fff;border-radius:50%;height:.38rem;width:.38rem}
@@ -18,7 +18,7 @@
 .guide-date{color:var(--txt-2);font-size:.94rem}
 .guide-body{
   flex:1;min-height:0;display:grid;grid-template-columns:var(--guide-list) minmax(0,1fr);gap:var(--guide-gap);
-  padding:0 var(--guide-x) min(1.5rem,3vh);
+  padding:0 var(--guide-x) 3vh;padding:0 var(--guide-x) min(1.5rem,3vh);
 }
 .guide-left,.guide-right{display:flex;flex-direction:column;min-width:0;min-height:0;gap:.85rem}
 .guide-category{
@@ -46,11 +46,11 @@
 .guide-channel[aria-selected=true] .guide-summary{color:var(--txt-2)}
 
 /* A altura limitada reserva espaço real para o EPG até em celulares largos. */
-.guide-top{display:grid;grid-template-columns:min(62%,65vh) minmax(0,1fr);gap:1rem;flex:none}
+.guide-top{display:grid;grid-template-columns:62% minmax(0,1fr);grid-template-columns:min(62%,65vh) minmax(0,1fr);gap:1rem;flex:none}
 .guide-screen{position:relative;display:grid;place-items:center}
 .is-preview .guide-screen{align-self:start;width:100%;cursor:pointer;box-shadow:0 0 0 1px var(--line-2)}
 .is-preview .guide-screen::before{content:'';display:block;width:100%;padding-top:56.25%}
-.guide-status{position:absolute;inset:0;padding:.7rem;display:grid;place-items:center;text-align:center;color:var(--txt-2);font-size:.9rem;background:#0c0c0c}
+.guide-status{position:absolute;top:0;right:0;bottom:0;left:0;padding:.7rem;display:grid;place-items:center;text-align:center;color:var(--txt-2);font-size:.9rem;background:#0c0c0c}
 .guide-status:empty{display:none}
 .guide-card{
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.28rem;
@@ -85,7 +85,7 @@
 /* Em tela cheia, só a janela passa a ocupar o viewport. O vídeo continua
    no mesmo nó e o HUD original volta a ser o único controle visível. */
 .player:not(.is-preview) .guide{visibility:hidden}
-.player:not(.is-preview) .guide-screen{position:fixed;inset:0;visibility:visible}
+.player:not(.is-preview) .guide-screen{position:fixed;top:0;right:0;bottom:0;left:0;visibility:visible}
 .player:not(.is-preview) .guide-status{display:none}
 @media (max-width:1000px){
   .guide{--guide-list:33%;--guide-gap:1.1rem}
@@ -107,7 +107,7 @@
 @media (max-width:610px){
   .guide{--guide-list:38%;--guide-x:1.25rem;--guide-gap:.85rem}
   .guide-date,.guide-card,.guide-num{display:none}
-  .guide-top{grid-template-columns:min(100%,62vh)}
+  .guide-top{grid-template-columns:100%;grid-template-columns:min(100%,62vh)}
   .guide-channel{grid-template-columns:2.7rem minmax(0,1fr);gap:.4rem}
   .guide-line{flex-wrap:wrap;gap:.28rem}
   .guide-title{width:100%;order:2}
@@ -115,3 +115,7 @@
   .guide-category,.guide-summary{font-size:.82rem}
   .is-preview .signal-clock,.is-preview .signal-tag{display:none}
 }
+
+/* O guia recua nas TVs que cortam as bordas. A prévia nativa acompanha a
+   posição medida pelo WebView, sem alterar o vídeo em tela cheia. */
+.tv-ui .player.is-preview .guide{--guide-x:5.5vw;top:2vh;bottom:2.5vh}

@@ -110,19 +110,19 @@
 .ch-epg{font-size:.75rem;color:var(--txt-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ch-epg:hover{color:var(--txt-2);text-decoration:underline}
 .ch-bar{position:relative;height:.18rem;border-radius:1rem;background:rgba(255,255,255,.16);margin-top:.5rem;overflow:hidden}
-.ch-bar i{position:absolute;inset:0 auto 0 0;background:#fff;border-radius:inherit}
+.ch-bar i{position:absolute;top:0;bottom:0;left:0;background:#fff;border-radius:inherit}
 .ch-card .badge-live{position:absolute;top:.5rem;right:.5rem}
 
 /* filmes, séries e carrosséis */
 .poster,.tile,.hist{position:relative;flex:1 1 0;min-height:0;overflow:hidden;background:#101010}
-.poster img,.tile img,.hist img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center}
+.poster img,.tile img,.hist img{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;object-fit:contain;object-position:center}
 @supports not (aspect-ratio:1/1){
   .grid>button,.rail>button{height:calc(var(--card-width) * 218 / 187)}
 }
 .poster-movies.baked .poster:not(.no-art) + .poster-label{display:none}
 .is-logo img{object-fit:contain;padding:1.1rem}
 .poster::after{
-  content:'';position:absolute;inset:0;border-radius:inherit;
+  content:'';position:absolute;top:0;right:0;bottom:0;left:0;border-radius:inherit;
   box-shadow:inset 0 -3rem 2.5rem -1rem rgba(0,0,0,.65);pointer-events:none;
 }
 .missing-art{display:grid;place-items:center;height:100%;color:var(--txt-4)}
@@ -138,7 +138,7 @@ img + .missing-art{display:none}
 .tile-card.is-focus .tile-label{color:#fff}
 .hist img{filter:grayscale(.15) contrast(1.02)}
 .hist-bar{position:absolute;left:.45rem;right:.45rem;bottom:.45rem;height:.22rem;border-radius:1rem;background:rgba(255,255,255,.28);overflow:hidden}
-.hist-bar i{position:absolute;inset:0 auto 0 0;background:#fff}
+.hist-bar i{position:absolute;top:0;bottom:0;left:0;background:#fff}
 .hist-label{padding:.4rem .65rem;font-size:.75rem;color:var(--txt-2);display:flex;flex-direction:column;gap:.1rem}
 .hist-label b{font-weight:600;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hist-label span{color:var(--txt-3);font-variant-numeric:tabular-nums}
@@ -202,3 +202,6 @@ button:hover .wl-btn,button:focus-within .wl-btn,.wl-btn.is-on,.wl-btn:focus-vis
 .toast svg{width:.95rem;height:.95rem}
 @keyframes toastIn{from{opacity:0;transform:translateY(.8rem) scale(.96)}to{opacity:1;transform:none}}
 @keyframes toastOut{to{opacity:0;transform:translateY(.6rem) scale(.97)}}
+
+/* Em WebViews sem :focus-visible o controle continua com destaque. */
+.tv-ui .is-focus:not(input){box-shadow:var(--focus-glow)}

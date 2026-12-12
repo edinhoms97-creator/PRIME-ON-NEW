@@ -63,8 +63,18 @@ public final class MainActivity extends Activity {
         PackageManager pm = getPackageManager();
         @SuppressWarnings("deprecation") // Boxes que ainda anunciam apenas FEATURE_TELEVISION.
         boolean tv = pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) || pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION);
-        quickAccess = supportsQuickAccess(getResources().getConfiguration().uiMode,
-                pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN), tv);
+        Configuration config = getResources().getConfiguration();
+        // Algumas boxes anunciam Android de tablet, mas só têm o controle remoto.
+        boolean touch = pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+                && config.touchscreen != Configuration.TOUCHSCREEN_NOTOUCH;
+        quickAccess = supportsQuickAccess(config.uiMode, touch, tv || config.navigation == Configuration.NAVIGATION_DPAD);
+        if (!quickAccess) {
+            // Respeitar a largura real do WebView (meta viewport), sem aplicar
+            // também a ampliação de texto do firmware sobre a escala da TV.
+            settings.setUseWideViewPort(true);
+            settings.setLoadWithOverviewMode(false);
+            settings.setTextZoom(100);
+        }
         web.setWebViewClient(new AppClient(getAssets(), quickAccess, () -> {
             rendererLost = true;
             player.release();

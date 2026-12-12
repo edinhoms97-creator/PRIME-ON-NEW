@@ -4,7 +4,7 @@
 
 /* ================================================================ login == */
 .login{
-  position:absolute;inset:0;display:grid;place-items:center;
+  position:absolute;top:0;right:0;bottom:0;left:0;display:grid;place-items:center;
   background:
     radial-gradient(45% 55% at 22% 28%,rgba(255,255,255,.16),transparent 62%),
     radial-gradient(40% 50% at 78% 72%,rgba(255,255,255,.12),transparent 64%),
@@ -13,7 +13,7 @@
   overflow-y:auto;overflow-x:hidden;align-items:safe center;
 }
 .login::before{
-  content:'';position:fixed;inset:-20%;
+  content:'';position:fixed;top:-20%;right:-20%;bottom:-20%;left:-20%;
   background-image:url('../assets/img/hero.jpg');
   background-size:cover;background-position:center;
   filter:blur(5rem) grayscale(1) brightness(.55);
@@ -41,7 +41,7 @@
   text-align:center;font-size:.75rem;letter-spacing:.22em;text-transform:uppercase;
   color:var(--txt-3);margin-bottom:1.75rem;
 }
-.login-form{display:flex;flex-direction:column;gap:.85rem}
+.login-form{display:grid;grid-template-columns:minmax(0,1fr);grid-row-gap:.85rem}
 .field{
   display:flex;align-items:stretch;gap:0;height:3.75rem;
   border-radius:.55rem;border:1px solid rgba(255,255,255,.42);
@@ -86,7 +86,7 @@
    altera o tamanho da tela nem força o formulário a rolar para o campo. */
 .login--fixed{
   --users-w:clamp(10rem,50vw - 23rem,15rem);--users-gap:1.35rem;--card-pad:2.4rem;
-  position:fixed;bottom:auto;overflow:hidden;
+  position:fixed;bottom:auto;width:100%;grid-template-columns:minmax(0,1fr);overflow:hidden;
 }
 .login-submit{position:relative;margin-top:.35rem;display:flex;gap:.8rem}
 .login-submit .login-btn{flex:1;min-width:0;margin:0}
@@ -104,7 +104,7 @@
 .login-qr{
   position:absolute;left:calc(100% + 2.375rem);top:calc(50% - 1em);transform:translateY(-50%);
   display:flex;flex-direction:column;align-items:center;width:16.625em;height:20.625em;padding-top:1.4375em;
-  font-size:min(1rem,1.163vw);white-space:nowrap;user-select:none;border-radius:1.45em;
+  font-size:1.163vw;font-size:min(1rem,1.163vw);white-space:nowrap;user-select:none;border-radius:1.45em;
   background:radial-gradient(105% 120% at 10% 0%,#2b2b2b,transparent 85%),linear-gradient(165deg,#181818,#0c0c0c);
   box-shadow:inset 0 0 0 .125em rgba(255,255,255,.54);
 }
@@ -117,7 +117,7 @@
 /* Ajustar somente a margem branca do PNG original à moldura. */
 .login-qr-code img{flex:none;width:118.5%;max-width:none;transform:translateY(-.2%);filter:contrast(1.26)}
 a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
-.users-layer{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.82);z-index:2}
+.users-layer{position:absolute;top:0;right:0;bottom:0;left:0;display:grid;place-items:center;background:rgba(0,0,0,.82);z-index:2}
 .users-panel{max-height:92%;display:flex;flex-direction:column;animation:none}
 .users-panel .login-title{font-size:2.3rem}
 .users-list{min-height:0;overflow-y:auto;padding:.3rem}
@@ -171,7 +171,7 @@ a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
 .hero-dots{position:relative;z-index:2}
 .hero{position:relative;min-height:27.4rem;display:flex;flex-direction:column;justify-content:flex-start;
   padding:calc(var(--header-h) + 1.9rem) var(--shell-x) 1.4rem;overflow:hidden}
-.hero-media{position:absolute;inset:0;z-index:0}
+.hero-media{position:absolute;top:0;right:0;bottom:0;left:0;z-index:0}
 .hero-media:not(.hero-live){background:radial-gradient(ellipse at 75% 25%,#333,#101010 65%,var(--bg))}
 /* O Hero costuma ser mais largo que 16:9. Encaixar o wallpaper inteiro à
    direita e suavizar apenas a junção com a área do texto, sem zoom. */
@@ -183,7 +183,7 @@ a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
   mask-image:linear-gradient(90deg,transparent,#000 18%);
 }
 .hero-media.hero-live img{width:35%;height:50%;right:6%;top:28%;filter:grayscale(.2) contrast(1.05) brightness(.88)}
-.hero-shade{position:absolute;inset:0;z-index:1;background:var(--grad-fade-left),var(--grad-fade-bottom)}
+.hero-shade{position:absolute;top:0;right:0;bottom:0;left:0;z-index:1;background:var(--grad-fade-left),var(--grad-fade-bottom)}
 .hero-media:not(.hero-live)+.hero-shade{
   background:var(--grad-fade-left),linear-gradient(180deg,transparent,rgba(7,7,7,.24) 54%,rgba(7,7,7,.38) 72%,var(--bg));
 }
@@ -227,12 +227,12 @@ a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
 .chip.is-active{background:#fff;color:#0a0a0a;border-color:#fff}
 
 /* =============================================================== detalhe == */
-.detail{position:absolute;inset:0;z-index:80;background:var(--bg);overflow:hidden;display:flex;flex-direction:column;animation:fadeIn 260ms var(--ease-out) both}
+.detail{position:absolute;top:0;right:0;bottom:0;left:0;z-index:80;background:var(--bg);overflow:hidden;display:flex;flex-direction:column;animation:fadeIn 260ms var(--ease-out) both}
 .detail-scroll{flex:1 1 auto;overflow-y:auto;overflow-wrap:anywhere}
 .detail-hero{position:relative;min-height:24rem;padding:calc(var(--header-h) + .5rem) var(--shell-x) 2rem;display:flex;align-items:flex-end;gap:2rem;overflow:hidden}
-.detail-bg{position:absolute;inset:0;z-index:0}
+.detail-bg{position:absolute;top:0;right:0;bottom:0;left:0;z-index:0}
 .detail-bg img{width:100%;height:100%;object-fit:cover;object-position:center 25%;filter:grayscale(1) brightness(.42) blur(.15rem)}
-.detail-bg::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(7,7,7,.55),rgba(7,7,7,.75) 55%,var(--bg) 100%),linear-gradient(90deg,rgba(7,7,7,.7),transparent 70%)}
+.detail-bg::after{content:'';position:absolute;top:0;right:0;bottom:0;left:0;background:linear-gradient(180deg,rgba(7,7,7,.55),rgba(7,7,7,.75) 55%,var(--bg) 100%),linear-gradient(90deg,rgba(7,7,7,.7),transparent 70%)}
 .detail-poster{position:relative;z-index:1;flex:0 0 13.5rem;width:13.5rem;aspect-ratio:2/3;border-radius:.8rem;overflow:hidden;border:1px solid var(--line-2);box-shadow:0 2rem 4rem rgba(0,0,0,.6)}
 .detail-poster img{width:100%;height:100%;object-fit:cover}
 .detail-info{position:relative;z-index:1;flex:1 1 auto;min-width:0;padding-bottom:.4rem}
@@ -253,7 +253,7 @@ a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
 .ep.is-selected,.ep:focus-visible{background:rgba(255,255,255,.09);border-color:var(--line-3)}
 .ep-thumb{flex:0 0 7.5rem;width:7.5rem;aspect-ratio:16/9;border-radius:.4rem;overflow:hidden;background:#151515;position:relative}
 .ep-thumb img{width:100%;height:100%;object-fit:cover;filter:grayscale(.3)}
-.ep-num{position:absolute;inset:auto 0 0 0;padding:.2rem .35rem;font-size:.625rem;background:linear-gradient(180deg,transparent,rgba(0,0,0,.8));color:#fff;font-weight:600;letter-spacing:.05em}
+.ep-num{position:absolute;right:0;bottom:0;left:0;padding:.2rem .35rem;font-size:.625rem;background:linear-gradient(180deg,transparent,rgba(0,0,0,.8));color:#fff;font-weight:600;letter-spacing:.05em}
 .ep-main{flex:1 1 auto;min-width:0}
 .ep-title{font-size:.875rem;font-weight:600;color:#fff;display:flex;align-items:center;gap:.5rem}
 .ep-desc{font-size:.75rem;color:var(--txt-3);margin-top:.15rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -270,7 +270,7 @@ a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
 .detail-close{position:absolute;top:1.35rem;right:var(--shell-x);z-index:5}
 
 /* ================================================================= busca == */
-.search-overlay{position:absolute;inset:0;z-index:90;background:rgba(5,5,5,.86);backdrop-filter:blur(1rem);display:flex;flex-direction:column;animation:fadeIn 180ms var(--ease-out) both}
+.search-overlay{position:absolute;top:0;right:0;bottom:0;left:0;z-index:90;background:rgba(5,5,5,.86);backdrop-filter:blur(1rem);display:flex;flex-direction:column;animation:fadeIn 180ms var(--ease-out) both}
 .search-top{display:flex;align-items:center;gap:1rem;padding:1.6rem var(--shell-x) 1rem;border-bottom:1px solid var(--line)}
 .search-input-wrap{flex:1;min-width:0;display:flex;align-items:center;gap:.8rem;height:3.4rem;padding:0 1.1rem;border-radius:.7rem;border:1px solid var(--line-3);background:rgba(255,255,255,.06)}
 .search-input-wrap svg{width:1.25rem;height:1.25rem;color:var(--txt-2)}
@@ -324,3 +324,37 @@ a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
   .loading-screen .login-card{padding:1.25rem 1.65rem}
   .hero{padding-top:calc(var(--header-h) + .6rem);min-height:0}
 }
+
+/* Android TV, Box e Stick: as medidas do WebView vêm em pixels lógicos.
+   Escalar pela saída HDMI, sem o piso de celular nem o teto de desktop. */
+html.tv-ui{
+  font-size:1.163vw;font-size:min(1.163vw,2.2vh);
+  --shell-x:5.5vw;--header-h:calc(3rem + 10vh);
+}
+.tv-ui .shell--home{--shell-x:5.5vw}
+.tv-ui .header{gap:1.2rem}
+.tv-ui .detail-close{top:5vh}
+.tv-ui .search-top{padding:5vh var(--shell-x) 1.2rem}
+.tv-ui .search-body{padding:1rem var(--shell-x) 5vh}
+.tv-ui .sidebar,.tv-ui .catalog-main,.tv-ui .shell-body{scroll-padding-bottom:5vh}
+
+/* Reservar os dois lados antes de dimensionar o cartão. A primeira coluna
+   recebe USUÁRIOS na altura de ENTRAR e a última contém o QR inteiro. */
+.tv-ui .login--fixed{
+  --users-w:19vw;--users-gap:1.5vw;
+  padding:0 var(--shell-x);grid-column-gap:var(--users-gap);
+  grid-template-columns:var(--users-w) minmax(0,1fr) var(--users-w);
+  grid-template-rows:minmax(0,1fr);
+}
+.tv-ui .login--fixed>.login-card{grid-area:1/2;width:100%;min-width:0;max-width:none}
+.tv-ui .login-users{position:absolute;height:100%;font-size:.96rem}
+.tv-ui .login-qr{
+  grid-area:1/3;position:relative;left:auto;top:auto;transform:translateY(-1em);
+  width:100%;height:calc(var(--users-w) * 330 / 266);font-size:1.14vw;
+}
+/* O tamanho mínimo de fonte do firmware não deve aumentar a matriz. */
+.tv-ui .login-qr-code{
+  --side:calc(var(--users-w) * 214 / 266);
+  width:var(--side);height:var(--side);left:calc(50% - var(--side) / 2);bottom:7.88%;
+}
+.tv-ui .users-panel{max-height:88%}

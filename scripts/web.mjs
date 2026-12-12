@@ -19,7 +19,8 @@ await cp('node_modules/mpegts.js/LICENSE', `${root}/vendor/mpegts.LICENSE.txt`);
 const config = {
   entryPoints: ['web/js/main.js'],
   bundle: true,
-  target: 'chrome80',
+  // Boxes e sticks com WebView anterior à sintaxe ?. e ??.
+  target: 'chrome76',
   charset: 'utf8',
   outfile: `${root}/js/bundle.js`,
 };

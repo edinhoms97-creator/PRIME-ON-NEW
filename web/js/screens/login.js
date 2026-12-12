@@ -1,5 +1,6 @@
 import { demoSession, loadCatalog } from '../api/provider.js';
 import { savedUsers, forgetUser } from '../core/accounts.js';
+import { tapQuickAccess, television } from '../core/device.js';
 import { h, icon, clear } from '../core/dom.js';
 import { router } from '../core/router.js';
 import { XtreamError } from '../api/xtream.js';
@@ -7,16 +8,11 @@ import { toast } from '../ui/toast.js';
 import { loadingScreen } from '../ui/states.js';
 
 function quickAccess() {
-  const native = globalThis.PrimeNative;
-  // Na TV nem o mouse nem o OK do controle devem abrir um link. No APK
-  // a decisão vem do Android, independentemente da resolução da tela.
-  const mobile = native ? native.canOpenQuickAccess?.()
-    : navigator.maxTouchPoints > 0 && !/\b(tv|smart[- ]?tv|googletv|hbbtv|aft\w+)\b/i.test(navigator.userAgent);
-  const props = mobile ? {
-    href: 'https://wa.link/dlcvup', target: native ? null : '_blank', rel: 'noopener noreferrer',
+  const props = tapQuickAccess ? {
+    href: 'https://wa.link/dlcvup', target: globalThis.PrimeNative ? null : '_blank', rel: 'noopener noreferrer',
     'aria-label': 'QR Code — Acesso rápido. Abrir link do WhatsApp',
   } : { role: 'img', 'aria-label': 'QR Code — Acesso rápido. Escaneie com o celular' };
-  return h(mobile ? 'a' : 'div', { class: 'login-qr', ...props },
+  return h(tapQuickAccess ? 'a' : 'div', { class: 'login-qr', ...props },
     h('strong', {}, 'QR CODE'), h('span', {}, 'ACESSO RÁPIDO'),
     h('div', { class: 'login-qr-code' },
       h('img', { src: './assets/img/wa-link-dlcvup-qr.png', alt: '', draggable: 'false' })));
@@ -97,11 +93,13 @@ export function renderLogin(initialError = '') {
     form,
     h('div', { class: 'login-foot' },
       demo,
-      h('span', { class: 'login-link', style: { textDecoration: 'none', cursor: 'default' } }, 'v1.1.6')),
-    h('p', { class: 'login-note' }, 'Prefira HTTPS. Seus acessos ficam salvos neste aparelho. Para removê-los, abra Usuários.'),
-    quickAccess());
+      h('span', { class: 'login-link', style: { textDecoration: 'none', cursor: 'default' } }, 'v1.1.7')),
+    h('p', { class: 'login-note' }, 'Prefira HTTPS. Seus acessos ficam salvos neste aparelho. Para removê-los, abra Usuários.'));
 
   login.appendChild(card);
+  // Na TV o QR tem sua própria coluna, dentro da área segura. No celular
+  // acompanha o cartão e continua protegido pelo inert da lista de usuários.
+  (television ? login : card).appendChild(quickAccess());
   const el = h('div', { class: 'screen' }, login);
   let panel;
   let lastField = urlInput;
@@ -148,12 +146,19 @@ export function renderLogin(initialError = '') {
   const initialViewport = viewport.content;
   viewport.content = `${initialViewport}, interactive-widget=overlays-content`;
   globalThis.PrimeNative?.setLoginMode?.(true);
-  let width;
+  let width, height;
   function fixHeight() {
-    if (width === window.innerWidth && card.querySelector('input:focus')) return;
-    width = window.innerWidth;
-    const height = window.innerHeight;
+    // Uma pequena mudança de altura (barras do sistema ou saída HDMI) não
+    // é o teclado. Não congelar a primeira medida, ainda durante a abertura.
+    if (width === innerWidth && card.querySelector('input:focus') && (!television || innerHeight < height * .8)) return;
+    width = innerWidth;
+    height = innerHeight;
     login.style.height = `${height}px`;
+    if (television) {
+      login.classList.toggle('login--compact', width / height >= 2);
+      login.classList.toggle('login--short', width / height >= 2.3);
+      return;
+    }
     const stacked = width <= 530 && height >= 540;
     login.classList.toggle('login--stacked', stacked);
     login.classList.toggle('login--compact', height <= 420 || (stacked && height <= 630));

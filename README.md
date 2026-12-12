@@ -1,25 +1,27 @@
-# PRIME ON 1.1.6
+# PRIME ON 1.1.7
 
 Player Xtream Codes para Android e Android TV, com a mesma interface disponível para teste no navegador. O aplicativo não fornece assinaturas, canais ou conteúdo de terceiros. Use uma conta e mídia autorizadas.
 
 ## Instalar e começar
 
-1. **[Baixar PRIME ON 1.1.6 — APK release assinado (4,21 MB)](./downloads/PRIME-ON-1.1.6-release.apk?raw=true)**. Para Android 7.0 ou mais recente com Android System WebView atualizado. Não é necessário extrair o APK.
-2. **Pode atualizar diretamente as releases 1.1.2, 1.1.3, 1.1.4 e 1.1.5 deste repositório**, preservando a sessão e os dados locais. Se já instalou um APK de outra assinatura, leia a seção abaixo antes de continuar. A versão de teste `.debug` pode permanecer instalada.
-3. Abra o APK no dispositivo ou use `adb install -r PRIME-ON-1.1.6-release.apk`.
+1. **[Baixar PRIME ON 1.1.7 — APK release assinado (4,21 MB)](./downloads/PRIME-ON-1.1.7-release.apk?raw=true)**. Para Android 7.0 ou mais recente com Android System WebView atualizado. Não é necessário extrair o APK.
+2. **Pode atualizar diretamente as releases 1.1.2, 1.1.3, 1.1.4, 1.1.5 e 1.1.6 deste repositório**, preservando a sessão e os dados locais. Se já instalou um APK de outra assinatura, leia a seção abaixo antes de continuar. A versão de teste `.debug` pode permanecer instalada.
+3. Abra o APK no dispositivo ou use `adb install -r PRIME-ON-1.1.7-release.apk`.
 4. Na tela **Xtream Codes**, informe o host ou a URL base do painel, usuário e senha nos campos separados. São aceitos porta, subpasta e o sufixo `player_api.php` ou `get.php`. Sem esquema, o app tenta HTTPS. Use o endereço final do servidor: a API não encaminha credenciais em redirecionamentos.
 5. Sem uma conta, use **Entrar em modo demonstração**. O catálogo é local e a reprodução é simulada e identificada como **DEMO**. Para trocar de conta, abra **Perfil → Sair da conta**. À esquerda do login, abra **USUÁRIOS** e selecione um acesso para reconectar. Para apagar um acesso, escolha **Remover → Confirmar**.
 
 ### Assinatura
 
-- A release 1.1.6 (código 9) usa `com.primeon.stream` e o mesmo certificado das releases 1.1.2, 1.1.3, 1.1.4 e 1.1.5. A instalação por cima do 1.0.0 original ou da versão 1.3.0 assinada com outra chave **não é compatível**. Desinstalar uma versão incompatível apaga seus dados locais, inclusive sessão, favoritos e histórico. Tenha os dados de acesso em mãos.
-- SHA-256 do **arquivo**: `6f0271728c72f9068e5a9ffdc67eb332983c4e74a182273fd070fd6ca1fd541f`.
-- Para conferir, execute `apksigner verify --verbose --print-certs PRIME-ON-1.1.6-release.apk`. A impressão digital SHA-256 do **certificado** da release é `e6c76d513fcb7ec12164422ca1f53b8f2c47beac739597ec31670cab82804f0e`. Não é o hash do arquivo. Atualizações dessa instalação devem manter a mesma chave de distribuição.
+- A release 1.1.7 (código 10) usa `com.primeon.stream` e o mesmo certificado das releases 1.1.2, 1.1.3, 1.1.4, 1.1.5 e 1.1.6. A instalação por cima do 1.0.0 original ou da versão 1.3.0 assinada com outra chave **não é compatível**. Desinstalar uma versão incompatível apaga seus dados locais, inclusive sessão, favoritos e histórico. Tenha os dados de acesso em mãos.
+- SHA-256 do **arquivo**: `de99dc9c2b64dad463e9b84bd7502d20fd3a1a6059b5faa581f64e9efb630f4a`.
+- Para conferir, execute `apksigner verify --verbose --print-certs PRIME-ON-1.1.7-release.apk`. A impressão digital SHA-256 do **certificado** da release é `e6c76d513fcb7ec12164422ca1f53b8f2c47beac739597ec31670cab82804f0e`. Não é o hash do arquivo. Atualizações dessa instalação devem manter a mesma chave de distribuição.
 - Os testes usam `com.primeon.stream.debug`, outra instalação com dados próprios. O [workflow Android](.github/workflows/android.yml) valida a compilação da variante release **sem a chave privada** e publica apenas o artefato de teste `PRIME-ON-Android-debug`.
 
 ## O que mudou
 
-A 1.1.6 parte da 1.1.5. **Hero e detalhes** usam o mesmo wallpaper para os filmes em destaque. Na **TV ao vivo em tela cheia**, o sinal ocupa a tela até as bordas e os controles deixam espaço para as marcas do canal. A prévia, os filmes e as séries continuam com o enquadramento anterior.
+A 1.1.7 ajusta o encaixe da interface em **TV Box, Stick e TV com Android**. O login reserva uma coluna de cada lado do formulário central para **USUÁRIOS** e o QR Code. O layout considera a área útil do WebView e deixa margem para o corte das bordas da TV (overscan). A margem dos controles não reduz o vídeo em tela cheia. O posicionamento também funciona em WebViews sem suporte a `inset`.
+
+Em TVs com ampliação de imagem acima de 5% por lado, escolha **Ajustar à tela** ou **Just Scan** no menu da TV. O APK requer um sistema compatível com Android; não é um aplicativo nativo para Tizen, webOS ou outros sistemas sem suporte a APK.
 
 | Área | Implementação |
 | --- | --- |
@@ -102,6 +104,7 @@ npm run test:ui
 ./scripts/test-device.sh
 ```
 
+- `npm run test:ui -- --grep "Encaixe HDMI"` seleciona só os três cenários de layout: TV Box HD, Stick Full HD e TV 4K. São perfis simulados, com navegação por teclado e margens de segurança de 5%, não testes em aparelhos físicos.
 - Os testes Node usam respostas sintéticas e IndexedDB em memória. Cobrem API, dados inconsistentes, URLs, expiração, cache, sincronização, falhas e isolamento entre contas.
 - A suíte Playwright usa FFmpeg no PATH, um painel simulado e arquivos de mídia gerados durante o teste. Verifica abertura, marca tipográfica, login fixo, QR Code no celular e na TV, usuários, carregamento, navegação, mesma imagem entre Hero e detalhes com painéis e catálogo externo simulados, rejeição de pôsteres, títulos com etiquetas e respostas atrasadas, proporções em várias telas, toque longo, Enter, atualização após três dias, prévia e guia, marcas nos quatro cantos em sinais 4:3 e 16:9, tela 20:9 e posição dos controles, busca temporal, áudio, pausa, troca de canais e limpeza. Os casos HLS e TS exigem suporte H.264/AAC no navegador.
 - `test-android.sh` compila as classes principais e verifica o enquadramento, a seleção de aparelhos para o QR Code e os destinos HTTP na JVM. `test-device.sh` requer um **emulador de teste limpo**, ADB e FFmpeg com `libx264`. Gera um MP4 4:3 e um sinal de TV na mesma proporção com marcas nos quatro cantos e instala os APKs de teste para exercitar WebView, toque no QR com a abertura externa interceptada, conexão ao painel local sem CORS, OK longo do controle, reprodução nativa, captura dos quatro cantos na prévia e no canal expandido, aspecto original manual, retorno à prévia, sessão, cache, logout e reentrada por Usuários. O painel e o vídeo sintéticos não fazem parte do APK de uso.

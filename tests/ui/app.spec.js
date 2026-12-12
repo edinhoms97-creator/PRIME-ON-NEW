@@ -928,6 +928,80 @@ test.describe('Tela de toque', () => {
   });
 });
 
+// Saídas HDMI de 720p, 1080p e 4K. O WebView trabalha com pixels lógicos,
+// não com a resolução física anunciada pelo aparelho.
+for (const [device, model, width, height, scale] of [
+  ['TV Box', 'Android 9', 640, 360, 2],
+  ['Stick', 'Android 11; AFTMM', 1280, 720, 1.5],
+  ['TV', 'Android 12; Android TV', 1920, 1080, 2],
+]) test.describe(`Encaixe HDMI — ${device}`, () => {
+  test.use({ viewport: { width, height }, deviceScaleFactor: scale, isMobile: true,
+    userAgent: `Mozilla/5.0 (Linux; ${model}; wv) AppleWebKit/537.36` });
+  test('login, QR e controle dentro da área visível', async ({ page }, info) => {
+    if (device === 'TV Box') {
+      // Simular a ausência de inset nos WebViews anteriores ao Chromium 87.
+      await page.route(`${origin}/css/*.css`, route => {
+        const file = new URL(route.request().url()).pathname.split('/').pop();
+        const css = readFileSync(resolve(root, 'css', file), 'utf8');
+        return route.fulfill({ contentType: 'text/css', body: css.replace(/\binset:[^;{}]+;?/g, '') });
+      });
+    }
+    // O Stick também precisa ser reconhecido quando o firmware anuncia toque.
+    await page.addInitScript(touch => {
+      window.PrimeNative = { canOpenQuickAccess: () => touch, readUsers: () => '' };
+    }, device === 'Stick');
+    await page.goto(`${origin}/index.html`);
+    await expect(page.locator('#splash')).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready.then(() => {}));
+    const code = page.locator('.login-qr');
+    await expect(code).toHaveAttribute('role', 'img');
+    await expect(code.locator('img')).toHaveJSProperty('naturalWidth', 1024);
+    await expect(code).toHaveJSProperty('tabIndex', -1);
+    const safe = async selector => {
+      const rect = await page.locator(selector).boundingBox();
+      expect(rect, selector).not.toBeNull();
+      expect(rect.x, selector).toBeGreaterThanOrEqual(.05 * width - 1);
+      expect(rect.y, selector).toBeGreaterThanOrEqual(.05 * height - 1);
+      expect(rect.x + rect.width, selector).toBeLessThanOrEqual(.95 * width + 1);
+      expect(rect.y + rect.height, selector).toBeLessThanOrEqual(.95 * height + 1);
+      return rect;
+    };
+    const card = await safe('.login-card');
+    const users = await safe('.login-users');
+    const enter = await safe('.login-btn');
+    const qr = await safe('.login-qr');
+    const matrix = await safe('.login-qr-code');
+    expect(card.x + card.width / 2).toBeCloseTo(width / 2, 0);
+    expect(card.y + card.height / 2).toBeCloseTo(height / 2, 0);
+    expect(users.y).toBeCloseTo(enter.y, 0);
+    expect(users.x + users.width).toBeLessThan(card.x);
+    expect(qr.x).toBeGreaterThan(card.x + card.width);
+    expect(matrix.width).toBeCloseTo(matrix.height, 0);
+    expect(matrix.width).toBeGreaterThan(.14 * width);
+    // Gerar o PNG de 3840 × 2160 por software pode levar mais tempo que uma
+    // ação de controle. Não alterar os prazos de navegação ou de foco.
+    test.setTimeout(35000);
+    await info.attach('login', { body: await page.screenshot({ timeout: 15000 }), contentType: 'image/png' });
+
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.locator('.login-users')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.users-empty')).toBeVisible();
+    await safe('.users-panel');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.field input').first()).toBeFocused();
+    for (const target of ['input[autocomplete=username]', 'input[type=password]', '.login-btn', 'button.login-link']) {
+      await page.keyboard.press('ArrowDown');
+      await expect(page.locator(target)).toBeFocused();
+    }
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.hero-actions .btn-primary')).toBeFocused();
+    await safe('.header .brand');
+    await safe('.header .avatar');
+  });
+});
+
 test('Usuários fica à esquerda e o teclado não desloca o formulário de login', async ({ page }) => {
   await page.goto(`${origin}/index.html`);
   await expect(page.locator('#splash')).toHaveCount(0);
