@@ -8,6 +8,26 @@ import { isPlayerOpen } from '../ui/player.js';
 import { isSearchOpen } from '../ui/search.js';
 import { buildScreen, attachScrollHeader } from '../ui/shell.js';
 
+// A extensão e o nome do campo não garantem que seja um wallpaper. Só
+// anexar a imagem após decodificar, sem um frame intermediário com a capa.
+async function loadWallpaper(src, signal) {
+  if (!src || signal.aborted) return;
+  const image = h('img', { alt: '', decoding: 'async', referrerpolicy: 'no-referrer' });
+  const cancel = () => image.removeAttribute('src');
+  const timer = setTimeout(cancel, 2400);
+  signal.addEventListener('abort', cancel);
+  try {
+    image.src = src;
+    await image.decode();
+    const ratio = image.naturalWidth / image.naturalHeight;
+    if (!signal.aborted && image.naturalHeight >= 90 && ratio >= 1.5 && ratio <= 3) return image;
+  } catch { /* indisponível, inválida ou slide já encerrado */ }
+  finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
 function heroBanner(featured) {
   const provider = getProvider();
   const media = h('div', { class: 'hero-media' });
@@ -17,7 +37,7 @@ function heroBanner(featured) {
   const plot = h('p', { class: 'hero-plot' });
   const dots = h('div', { class: 'hero-dots', role: 'group', 'aria-label': 'Escolher destaque' });
   let index = 0;
-  let generation = 0;
+  let slide;
   let timer;
   let item;
   const hero = h('section', { class: 'hero', 'aria-label': 'Destaques' },
@@ -28,50 +48,6 @@ function heroBanner(featured) {
           h('span', { html: icon('play') }), 'Assistir'),
         h('button', { class: 'btn btn-ghost', focusable: true, onClick: () => openInfo(item) },
           h('span', { html: icon('info') }), 'Mais informações'))), dots);
-
-  let artRequest = 0;
-  let posterWidth = 0;
-  async function paintArt(next) {
-    const request = ++artRequest;
-    const summary = featured[index];
-    const live = next.kind === 'live';
-    const fallback = './assets/img/hero.jpg';
-    const sources = [
-      next.backdrop, ...(next.altBackdrops || []), summary.backdrop, ...(summary.altBackdrops || []),
-      next.poster, summary.poster,
-    ];
-    media.classList.toggle('hero-live', live && !!next.logo);
-    if (live || item?.key !== next.key) {
-      clear(media);
-      posterWidth = 0;
-    }
-    if (live) {
-      media.appendChild(artwork([...sources, fallback], '', true));
-      return;
-    }
-
-    // Alguns painéis repetem a capa vertical no campo de fundo. Conferir a
-    // proporção real antes de exibir a imagem, não o nome do campo ou da URL.
-    for (const src of new Set(sources.filter(Boolean))) {
-      const image = h('img', { src, alt: '', decoding: 'async' });
-      const loaded = await image.decode().then(() => true, () => false);
-      if (request !== artRequest || !hero.isConnected) return;
-      if (!loaded || image.naturalWidth <= 1 || image.naturalHeight <= 1) continue;
-      if (image.naturalWidth / image.naturalHeight >= 1.5) {
-        clear(media).appendChild(image);
-        posterWidth = Infinity; // não substituir um fundo da lista por uma capa da ficha
-        return;
-      }
-      // Mostrar a melhor capa disponível enquanto buscamos uma arte horizontal.
-      if (image.naturalWidth <= posterWidth) continue;
-      posterWidth = image.naturalWidth;
-      image.className = 'hero-poster';
-      const wash = h('div', { class: 'hero-wash' });
-      wash.style.backgroundImage = `url(${JSON.stringify(image.src)})`;
-      clear(media).append(wash, image);
-    }
-    if (!media.firstChild) media.appendChild(artwork([fallback], '', true));
-  }
 
   function paint(next) {
     const live = next.kind === 'live';
@@ -89,33 +65,77 @@ function heroBanner(featured) {
       meta.appendChild(h('span', { class: part === next.cert ? 'cert' : 'truncate' }, part));
     });
     plot.textContent = live ? next.epg?.desc || 'Programação ao vivo' : next.plot || 'Sinopse não disponível para este título.';
-    if (!item || next.key !== item.key || next.backdrop !== item.backdrop || next.altBackdrops !== item.altBackdrops || next.poster !== item.poster) {
-      paintArt(next);
-    }
     item = next;
   }
 
   async function select(position) {
     if (hero.hasAttribute('aria-busy')) return;
     clearTimeout(timer);
-    const turn = ++generation;
+    slide?.abort();
+    slide = new AbortController();
+    const { signal } = slide;
     index = position;
     const selected = featured[index];
+    const live = selected.kind === 'live';
+    const demo = provider.kind === 'demo';
+    clear(media).classList.toggle('hero-live', live && !!selected.logo);
+    if (live) media.appendChild(artwork([selected.logo, './assets/img/hero.jpg'], '', true));
     paint(selected);
     [...dots.children].forEach((button, i) => {
       button.classList.toggle('is-active', i === index);
       button.setAttribute('aria-pressed', String(i === index));
     });
     if (featured.length > 1) schedule();
-    if (provider.kind === 'demo') return;
-    try {
-      const extra = selected.kind === 'live'
-        ? { epg: nowPlaying(await provider.epg(selected.id)) }
-        : await provider.detail(selected.kind, selected.id);
-      // Uma resposta de outro slide (ou de uma tela fechada) não pode
-      // trocar o id usado pelo botão Assistir.
-      if (turn === generation && hero.isConnected) paint({ ...selected, ...extra });
-    } catch { /* o resumo do catálogo continua navegável */ }
+
+    const active = () => !signal.aborted && hero.isConnected;
+    const tried = new Set();
+    let hasWallpaper = false;
+    async function panelArt(entry) {
+      for (const src of [entry.backdrop, ...(entry.altBackdrops || [])]) {
+        if (signal.aborted || hasWallpaper) return;
+        if (!src || tried.has(src) || (!demo && (src === selected.poster || src === entry.poster))) continue;
+        tried.add(src);
+        const image = await loadWallpaper(src, signal);
+        if (image && active() && !hasWallpaper) {
+          hasWallpaper = true;
+          clear(media).appendChild(image);
+        }
+      }
+    }
+
+    // A arte da lista pode aparecer imediatamente. A ficha e os botões de
+    // reprodução não dependem de nenhum serviço de imagens.
+    async function enrich() {
+      try {
+        const extra = live ? { epg: nowPlaying(await provider.epg(selected.id)) }
+          : await provider.detail(selected.kind, selected.id);
+        if (!active()) return;
+        paint({ ...selected, ...extra });
+        if (!live) await panelArt(item);
+      } catch { /* o resumo do catálogo continua navegável */ }
+    }
+    const summary = !live && panelArt(selected);
+    if (demo) return;
+    const details = enrich();
+    if (selected.kind !== 'vod') return;
+
+    // Não esperar os 20 s da API de uma ficha lenta em um slide de 9 s.
+    // Um wallpaper do painel que chegar depois ainda tem prioridade.
+    let lookup;
+    async function fromCatalog() {
+      if (!active() || hasWallpaper || lookup === item) return;
+      const movie = item;
+      lookup = movie;
+      const current = () => active() && !hasWallpaper && lookup === movie;
+      const src = await provider.wallpaper(movie, signal).catch(() => '');
+      if (!current()) return;
+      const image = await loadWallpaper(src, signal);
+      if (image && current()) clear(media).appendChild(image);
+    }
+    const deadline = setTimeout(fromCatalog, 2600);
+    await Promise.all([summary, details]);
+    clearTimeout(deadline);
+    await fromCatalog();
   }
 
   function schedule() {
@@ -138,7 +158,7 @@ function heroBanner(featured) {
     },
   })));
   select(0);
-  hero.__destroy = () => { generation++; clearTimeout(timer); };
+  hero.__destroy = () => { slide?.abort(); clearTimeout(timer); };
   return hero;
 }
 

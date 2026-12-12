@@ -67,6 +67,23 @@ function rating(row) {
   return Number.parseFloat(clean(row.rating).replace(',', '.')) || Number(row.rating_5based) * 2 || 0;
 }
 
+// IDs públicos da ficha não são o stream_id local do painel. Guardar só o ID,
+// inclusive quando o provedor informa um link em vez do número.
+function movieIds(row) {
+  const ids = {};
+  for (const value of [row.imdb_id, row.imdb, row.imdbId, row.imdbID, row.imdb_url, row.external_ids?.imdb_id]) {
+    if (!value) continue;
+    const code = clean(value).match(/^(?:https?:\/\/(?:www\.|m\.)?imdb\.com\/title\/)?(?:tt)?(\d{6,10})(?:[/?#].*)?$/i)?.[1];
+    if (Number(code)) { ids.imdbId = 'tt' + code.padStart(7, '0'); break; }
+  }
+  for (const value of [row.tmdb_id, row.tmdb, row.tmdbId, row.tmdb_url]) {
+    if (!value) continue;
+    const code = clean(value).match(/^(?:https?:\/\/(?:www\.)?themoviedb\.org\/movie\/)?([1-9]\d{0,9})(?:[-/?#].*)?$/i)?.[1];
+    if (code) { ids.tmdbId = code; break; }
+  }
+  return ids;
+}
+
 // A maioria dos painéis usa segundos Unix. Alguns retornam milissegundos.
 export function epoch(value) {
   const n = Number(value);
@@ -249,40 +266,38 @@ export class XtreamClient {
     return this.request(null, null, channelIds);
   }
 
-  // A arte já vem do painel: pode ser URL, array ou um array em texto.
-  // Manter alternativas para quando a primeira imagem não estiver mais no ar.
+  // Campos de fundo, nunca os de capa. Aceitar URLs, listas serializadas e
+  // descritores de imagem sem misturar o stream_icon dos cards com o Hero.
   backdrops(row) {
-    const choices = [];
-    for (let value of [row.backdrop_path, row.backdrop, row.fanart, row.fanart_path, row.background_image]) {
+    const choices = new Set();
+    for (let value of [row.backdrop_path, row.backdrop, row.fanart, row.fanart_path, row.background_image,
+      row.backdrop_url, row.landscape, row.wallpaper, row.wallpaper_url, row.wallpaper_path, row.background,
+      row.background_url, row.background_path, row.fanart_url, row.backdrops, row.wallpapers, row.images?.backdrops]) {
       if (!value) continue;
-      if (typeof value === 'string' && value.trimStart().startsWith('[')) {
+      if (typeof value === 'string' && /^[\[{]/.test(value.trimStart())) {
         try { value = JSON.parse(value); } catch { continue; }
       }
-      for (const src of Array.isArray(value) ? value : [value]) {
-        if (!src || src === '0') continue;
+      if (value && typeof value === 'object' && '0' in value && !Array.isArray(value)) value = Object.values(value);
+      for (const entry of Array.isArray(value) ? value : [value]) {
+        const src = entry?.url || entry?.src || entry?.file_path || entry;
+        if (typeof src !== 'string' || src === '0') continue;
         const url = this.image(src);
-        if (url && !choices.includes(url)) choices.push(url);
-        if (choices.length === 3) return choices;
+        if (url) choices.add(url);
+        if (choices.size === 6) return [...choices];
       }
     }
-    return choices;
+    return [...choices];
   }
 
   metadata(row) {
     const [backdrop, ...alternatives] = this.backdrops(row);
-    const cover = row.cover_big || row.movie_image || row.cover || row.stream_icon;
-    const poster = this.image(cover);
-    // O Hero pode receber uma imagem horizontal junto da capa. Preservar a
-    // escolha original de poster e backdrop para os cards e a ficha.
-    for (const source of [row.backdrop_url, row.landscape, row.movie_image, row.cover, row.stream_icon]) {
-      if (!source || source === cover || source === '0') continue;
-      const url = this.image(source);
-      if (url && url !== poster && url !== backdrop && !alternatives.includes(url)) alternatives.push(url);
-    }
+    const poster = this.image(row.cover_big || row.movie_image || row.cover || row.stream_icon);
     const date = clean(row.year || row.releaseDate || row.releasedate || row.release_date);
+    const title = clean(row.name || row.title);
+    const original = clean(row.original_title || row.o_name || row.original_name || row.originalTitle || row.title);
     const data = {
-      title: clean(row.name || row.title),
-      poster,
+      title, originalTitle: original !== title && !/[\\/@=]/.test(original) ? original : '',
+      ...movieIds(row), poster,
       backdrop, altBackdrops: alternatives.length ? alternatives : null,
       plot: clean(row.plot || row.description),
       year: date.match(/\b(?:19|20)\d\d\b/)?.[0],
@@ -305,11 +320,12 @@ export class XtreamClient {
     const data = await this.request('get_vod_info', { vod_id: id });
     const movie = data.movie_data || {};
     const base = this.metadata(movie);
-    const info = { ...base, ...this.metadata(data.info || {}) };
+    const info = { ...movieIds(data), ...base, ...this.metadata(data.info || {}) };
     // A ficha e movie_data podem trazer artes diferentes para o mesmo título.
-    const choices = new Set([...(info.altBackdrops || []), base.backdrop, ...(base.altBackdrops || []), base.poster]);
+    const choices = new Set([...(info.altBackdrops || []), base.backdrop, ...(base.altBackdrops || []), ...this.backdrops(data)]);
     const extra = [...choices].filter(url => url && url !== info.backdrop && url !== info.poster);
     if (extra.length) info.altBackdrops = extra;
+    else delete info.altBackdrops;
     const ext = extension(movie.container_extension || data.info?.container_extension);
     if (!Object.keys(info).length && !ext) throw new XtreamError('empty');
     if (ext) info.ext = ext;

@@ -15,7 +15,9 @@ test.beforeEach(async ({ page }) => {
   // Todo o frontend e o provedor são locais ao teste. Nunca sair para a Internet.
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== origin) return route.abort();
+    // A consulta nativa do wallpaper é uma rota virtual, não um arquivo do
+    // bundle. Sem uma resposta simulada específica, o catálogo fica offline.
+    if (url.origin !== origin || url.pathname === '/wallpaper-api') return route.abort();
     const path = resolve(root, '.' + url.pathname);
     if (!path.startsWith(root + sep)) return route.abort();
     await route.fulfill({ path });
@@ -227,7 +229,7 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
   catalog.get_vod_streams = []; // preserva o acesso direto à série quando a conta não tem filmes
   await login(page, catalog, true);
   await expect(page.locator('.hero-plot')).toHaveText('Outro resumo');
-  await expect(page.locator('.hero-media img')).toHaveAttribute('src', './assets/img/hero.jpg');
+  await expect(page.locator('.hero-media img')).toHaveCount(0); // sem fundo de outro título
   await page.locator('.hero-actions .btn-primary').click();
   expect((await log())[0]).toMatchObject({ path: '/series/teste/simulado/50.mp4', cover: false });
   await page.evaluate(() => window.primeBack());
@@ -243,7 +245,7 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
   await expect(page.locator('.guide-name')).toHaveText('Canal 8');
   await expect(page.locator('.player button, .player [role=button]')).toHaveCount(0);
   const videoId = (await log()).at(-1).id;
-  expect((await log()).at(-1)).toMatchObject({ live: true, volume: 1, cover: true });
+  expect((await log()).at(-1)).toMatchObject({ live: true, volume: 1, cover: false });
   const mini = await page.locator('.guide-screen').boundingBox();
   const { width, height } = page.viewportSize();
   expect(await page.evaluate(() => window.areas.at(-1))).toEqual([videoId, mini.x / width, mini.y / height,
@@ -256,13 +258,13 @@ test('com contrato da ponte Android: episódios, zapping real, erro, repetição
   await page.keyboard.press('a');
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('.player-title')).toHaveText('Canal 9');
-  expect((await log()).at(-1)).toMatchObject({ path: '/live/teste/simulado/20.m3u8', cover: false });
+  expect((await log()).at(-1)).toMatchObject({ path: '/live/teste/simulado/20.m3u8', cover: true });
   await page.keyboard.press('a');
   await page.keyboard.press('ArrowUp');
   expect((await log()).at(-1).path).toBe('/live/teste/simulado/19.m3u8');
   const emitError = () => page.evaluate(() => window.primeMediaEvent(window.mediaLog.at(-1).id, 'error', 0, 0, 0, 'network'));
   await emitError();
-  expect((await log()).at(-1)).toMatchObject({ path: '/live/teste/simulado/19.ts', cover: true });
+  expect((await log()).at(-1)).toMatchObject({ path: '/live/teste/simulado/19.ts', cover: false });
   await emitError();
   await expect(page.locator('.err-text')).toBeVisible();
   await page.getByText('Tentar novamente').click();
@@ -340,13 +342,20 @@ test('vídeo real da Home: proporção, play, pause, volume, aspecto e liberaç�
   expect(await page.evaluate(() => [window.lastVideo.paused, window.lastVideo.hasAttribute('src')])).toEqual([true, false]);
 });
 
-// O vídeo 4:3 tem uma marca branca em cada canto. O teste lê pixels
-// renderizados, não apenas o valor CSS: tanto 'cover' quanto 'contain' falham.
-async function checkCorners(video) {
+// Ler as marcas da transmissão 4:3 nos cantos do sinal, não nos cantos
+// da tela. As barras externas ficam pretas até o usuário pedir Preencher.
+async function checkCorners(video, proportional = true) {
+  const { width, height } = await video.boundingBox();
   const image = await video.screenshot();
   const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-vf', 'scale=160:90', '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'], { input: image });
   expect(pixels.length).toBe(160 * 90);
-  for (const x of [5, 154]) for (const y of [4, 85]) expect(pixels[160 * y + x]).toBeGreaterThan(190);
+  const ratio = proportional ? (4 / 3) / (width / height) : 1;
+  const x = Math.floor(80 - 72 * Math.min(1, ratio));
+  const y = Math.floor(45 - 40.5 * Math.min(1, 1 / ratio));
+  for (const col of [x, 159 - x]) for (const row of [y, 89 - y]) {
+    expect(pixels[160 * row + col]).toBeGreaterThan(190);
+    if (x > 12) expect(pixels[160 * row + 5]).toBeLessThan(70);
+  }
   expect(pixels[160 * 45 + 80]).toBeLessThan(70);
 }
 
@@ -377,7 +386,7 @@ for (const format of ['m3u8', 'ts']) {
     const initial = await video.evaluate(v => { window.initial = v; return [v.videoWidth, v.videoHeight, v.muted, v.volume]; });
     expect(initial).toEqual([160, 120, false, 1]);
     await expect.poll(() => video.evaluate(v => v.webkitAudioDecodedByteCount)).toBeGreaterThan(0);
-    await expect(video).toHaveCSS('object-fit', 'fill');
+    await expect(video).toHaveCSS('object-fit', 'contain');
     await expect(page.locator('.guide-epg')).toContainText('Jornal do dia');
     await checkCorners(video);
     await page.locator('.guide-screen').click();
@@ -388,19 +397,17 @@ for (const format of ['m3u8', 'ts']) {
     await page.addStyleTag({ content: '.player-hud{visibility:hidden}' });
     for (const [width, height] of [[960, 432], [800, 600], [1280, 720]]) {
       await page.setViewportSize({ width, height });
-      const box = await video.boundingBox();
-      expect(box.width / box.height).toBeCloseTo(16 / 9, 3);
-      expect(box.width + 2 * box.x).toBeCloseTo(width, 1);
-      expect(box.height + 2 * box.y).toBeCloseTo(height, 1);
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(await video.boundingBox()).toEqual({ x: 0, y: 0, width, height });
+      await expect(video).toHaveCSS('object-fit', 'contain');
+      await checkCorners(video);
     }
-    await checkCorners(video);
-    await page.keyboard.press('a');
-    await expect(video).toHaveCSS('object-fit', 'contain');
     await page.keyboard.press('a');
     await expect(video).toHaveCSS('object-fit', 'fill');
+    await checkCorners(video, false);
+    await page.keyboard.press('a');
+    await expect(video).toHaveCSS('object-fit', 'contain');
     await page.keyboard.press('Escape');
+    await checkCorners(video);
     await expect(page.locator('.guide-epg')).toBeVisible();
     expect(await video.evaluate(v => v === window.initial && !v.paused && !v.muted && v.volume === 0.55)).toBe(true);
     expect(requested).toContain(`12.${format}`);
@@ -454,13 +461,15 @@ test('entrada restaura o formulário no erro e mantém o carregamento até a úl
   await expect(page.locator('.loading-screen')).toHaveCount(0);
 });
 
-test('Hero usa o fanart da ficha antes do pôster e a atualização automática respeita os três dias', async ({ page }) => {
+test('Hero usa o fanart da ficha sem busca externa e a atualização automática respeita os três dias', async ({ page }) => {
   await page.clock.install();
   const catalog = data();
   catalog.get_vod_categories.push({ category_id: 9, category_name: 'Lançamentos' });
   catalog.get_vod_streams.push({ stream_id: 4, name: 'Estreia', category_id: 9, stream_icon: `${origin}/assets/img/hero.jpg` });
   catalog.get_vod_info.info.backdrop_path = ['https://panel.test/inexistente.jpg'];
   catalog.get_vod_info.info.fanart = `${origin}/assets/img/hist-1.jpg`;
+  const external = [];
+  page.on('request', req => { if (!['app.test', 'panel.test'].includes(new URL(req.url()).hostname)) external.push(req.url()); });
   const calls = await login(page, catalog);
   await expect(page.locator('.hero-title')).toHaveText('Estreia');
   await expect(page.locator('.hero-dots button')).toHaveCount(1);
@@ -472,6 +481,7 @@ test('Hero usa o fanart da ficha antes do pôster e a atualização automática 
   await page.clock.fastForward(61 * 60000);
   await expect(page.locator('.hero-title')).toHaveText('Nova estreia');
   expect(calls.filter(action => action === 'get_vod_streams')).toHaveLength(2);
+  expect(external).toEqual([]);
 });
 
 test('Hero escolhe pela proporção, mesmo quando o primeiro fundo válido é um pôster', async ({ page }) => {
@@ -487,8 +497,8 @@ test('Hero escolhe pela proporção, mesmo quando o primeiro fundo válido é um
   await login(page, catalog);
   const image = page.locator('.hero-media img');
   await expect(image).toHaveAttribute('src', wide);
-  await expect(image).toHaveCSS('object-fit', 'cover');
-  await expect(image).toHaveCSS('object-position', '72% 42%');
+  await expect(image).toHaveCSS('object-fit', 'contain');
+  await expect(image).toHaveCSS('object-position', '100% 50%');
   const frame = await image.boundingBox();
   await expect(page.locator('.tile-card[data-key="vod:1"] .tile img')).toHaveAttribute('src', poster);
   await page.locator('.hero-dots button').nth(1).click();
@@ -497,10 +507,11 @@ test('Hero escolhe pela proporção, mesmo quando o primeiro fundo válido é um
   expect(await image.boundingBox()).toEqual(frame);
 });
 
-test('Hero encaixa a capa vertical e ignora uma imagem atrasada do destaque anterior', async ({ page }) => {
+test('Hero nunca exibe capa: usa o ID do filme, encaixa o wallpaper e descarta o fundo anterior', async ({ page }) => {
   const catalog = data();
   const poster = `${origin}/assets/img/poster-ultimo-suspiro.jpg`;
   const late = 'https://panel.test/imagem-atrasada.jpg';
+  const wallpaper = 'https://images.metahub.space/background/medium/tt1900432/img';
   const gate = Promise.withResolvers();
   const requested = Promise.withResolvers();
   await page.route(late, async route => {
@@ -508,20 +519,25 @@ test('Hero encaixa a capa vertical e ignora uma imagem atrasada do destaque ante
     await gate.promise;
     await route.fulfill({ path: resolve(root, 'assets/img/hist-2.jpg') });
   });
+  await page.route(wallpaper, route => route.fulfill({ path: resolve(root, 'assets/img/hist-1.jpg') }));
   catalog.get_vod_categories[0].category_name = 'Lançamentos';
   catalog.get_vod_streams = [
     { stream_id: 1, name: 'Primeiro', category_id: 1, backdrop_path: [late] },
-    { stream_id: 2, name: 'Segundo', category_id: 1, stream_icon: poster },
+    { stream_id: 2, name: 'Segundo', category_id: 1, stream_icon: poster, imdb_id: 'tt1900432' },
   ];
   await login(page, catalog);
   await requested.promise;
-  const response = page.waitForResponse(late);
-  await page.locator('.hero-dots button').nth(1).click();
+  await page.evaluate(() => {
+    window.seen = [];
+    const log = changes => changes.forEach(change => change.addedNodes.forEach(node => window.seen.push(node.src)));
+    new MutationObserver(log).observe(document.querySelector('.hero-media'), { childList: true });
+  });
+  try {
+    await page.locator('.hero-dots button').nth(1).click();
+    await expect(page.locator('.hero-media img')).toHaveAttribute('src', wallpaper);
+  } finally { gate.resolve(); }
   const image = page.locator('.hero-media img');
-  await expect(image).toHaveAttribute('src', poster);
-  gate.resolve();
-  await response;
-  for (const [width, height] of [[838, 393], [1376, 768], [640, 360], [1920, 1080]]) {
+  for (const [width, height] of [[838, 393], [1376, 768], [640, 360], [1920, 1080], [2400, 1080]]) {
     await page.setViewportSize({ width, height });
     await expect(image).toHaveCSS('object-fit', 'contain');
     // Ler os dois retângulos no mesmo frame durante o redimensionamento.
@@ -532,11 +548,100 @@ test('Hero encaixa a capa vertical e ignora uma imagem atrasada do destaque ante
     expect(box.width / box.height).toBeCloseTo(aspect, 3);
     expect(box.y).toBeCloseTo(hero.y, 1);
     expect(box.height).toBeCloseTo(hero.height, 1);
-    expect(box.x).toBeGreaterThan(hero.width / 2);
-    expect(box.x + box.width).toBeLessThanOrEqual(hero.width);
+    expect(box.x).toBeGreaterThanOrEqual(hero.x);
+    expect(box.right).toBeCloseTo(hero.right, 1);
   }
-  await expect(image).toHaveAttribute('src', poster);
+  expect(await page.evaluate(() => window.seen)).toEqual([wallpaper]);
   await expect(page.locator('.hero-title')).toHaveText('Segundo');
+  await page.getByText('Mais informações').click();
+  await expect(page.locator('.detail-title')).toHaveText('Segundo');
+  await expect(page.locator('.detail-poster img')).toHaveAttribute('src', poster);
+});
+
+test('Hero na ponte Android: ignora falso backdrop vertical, busca pelo nome e ano sem dados Xtream e reaproveita o ID', async ({ page }) => {
+  await page.addInitScript(() => { window.PrimeNative = { apiVersion: () => 2 }; });
+  const catalog = data();
+  catalog.get_vod_streams[0].name = 'Encanto da Manhã [Lançamento]';
+  catalog.get_vod_streams[0].stream_icon = `${origin}/assets/img/poster-ultimo-suspiro.jpg`;
+  catalog.get_vod_info.info.backdrop_path = [`${origin}/assets/img/poster-o-confronto.jpg`];
+  const lookups = [];
+  await page.route(`${origin}/wallpaper-api`, route => {
+    const headers = route.request().headers();
+    lookups.push([headers['x-prime-catalog'], headers['x-prime-endpoint'], headers.referer]);
+    return route.fulfill({ json: { metas: [
+      { name: 'Encanto da Manhã', id: 'tt1990001', year: 1990 },
+      { name: 'Encanto da Manhã', id: 'tt2025001', year: 2025 },
+    ] } });
+  });
+  const wallpaper = 'https://images.metahub.space/background/medium/tt2025001/img';
+  await page.route(wallpaper, route => route.fulfill({ path: resolve(root, 'assets/img/hero.jpg') }));
+  const calls = await login(page, catalog, true);
+  const image = page.locator('.hero-media img');
+  await expect(image).toHaveAttribute('src', wallpaper);
+  await expect(image).toHaveCSS('object-fit', 'contain');
+  await expect(page.locator('.hero-title')).toHaveText(catalog.get_vod_streams[0].name);
+  await expect(page.locator('.tile-card[data-key="vod:3"] .tile img')).toHaveAttribute('src', catalog.get_vod_streams[0].stream_icon);
+  await page.reload();
+  await expect(image).toHaveAttribute('src', wallpaper);
+  expect(lookups).toEqual([['https://v3-cinemeta.strem.io/catalog/movie/top/search=Encanto%20da%20Manh%C3%A3.json', undefined, undefined]]);
+  expect(calls.filter(c => c === 'get_vod_info')).toHaveLength(1);
+});
+
+test('Hero sem correspondência segura não usa a capa nem arte de outro filme; o catálogo continua acessível', async ({ page }) => {
+  const catalog = data();
+  const cover = `${origin}/assets/img/poster-o-confronto.jpg`;
+  catalog.get_vod_streams[0].stream_icon = cover;
+  catalog.get_vod_info.info.cover_big = cover;
+  catalog.get_vod_info.info.backdrop_path = JSON.stringify([cover]);
+  const hits = [];
+  await page.route('https://v3-cinemeta.strem.io/**', route => {
+    hits.push(route.request().url());
+    return route.fulfill({ json: { metas: [
+      { name: 'O Filme', year: 1988, id: 'tt1988001' }, { name: 'Outro filme', year: 2025, id: 'tt2025001' },
+    ] }, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await login(page, catalog);
+  await expect.poll(() => hits.length).toBe(1);
+  await expect(page.locator('.hero-media img, .hero-wash, .hero-poster')).toHaveCount(0);
+  await expect(page.locator('.hero-plot')).toHaveText('Uma sinopse completa.');
+  await page.getByText('Mais informações').click();
+  await expect(page.locator('.detail-poster img')).toHaveAttribute('src', cover);
+});
+
+test('Hero não bloqueia em uma ficha lenta e dá prioridade ao wallpaper válido do próprio painel', async ({ page }) => {
+  await page.clock.install();
+  const catalog = data();
+  const poster = `${origin}/assets/img/poster-o-confronto.jpg`;
+  const backdrop = `${origin}/assets/img/hist-2.jpg`;
+  const wallpaper = 'https://images.metahub.space/background/medium/tt1838299/img';
+  const details = Promise.withResolvers();
+  catalog.get_vod_streams[0].imdb_id = 'tt1838299';
+  catalog.get_vod_streams[0].stream_icon = poster;
+  catalog.get_vod_info = details.promise;
+  await page.route(wallpaper, route => route.fulfill({ path: resolve(root, 'assets/img/hist-1.jpg') }));
+  const calls = await login(page, catalog);
+  await expect.poll(() => calls).toContain('get_vod_info');
+  const img = page.locator('.hero-media img');
+  await expect(img).toHaveCount(0);
+  try {
+    await page.clock.fastForward(2700);
+    await expect(img).toHaveAttribute('src', wallpaper);
+  } finally { details.resolve({ info: { wallpaper: backdrop, plot: 'Ficha completa' } }); }
+  await expect(img).toHaveAttribute('src', backdrop);
+  await expect(page.locator('.hero-plot')).toHaveText('Ficha completa');
+});
+
+test('Hero rejeita uma resposta vertical mesmo quando o catálogo a identifica como wallpaper', async ({ page }) => {
+  const catalog = data();
+  const wallpaper = 'https://images.metahub.space/background/medium/tt1113333/img';
+  catalog.get_vod_info.info.imdb_id = 'tt1113333';
+  await page.route(wallpaper, route => route.fulfill({ path: resolve(root, 'assets/img/poster-o-confronto.jpg') }));
+  const loaded = page.waitForResponse(wallpaper);
+  await login(page, catalog);
+  await (await loaded).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page.locator('.hero-media img')).toHaveCount(0);
+  await expect(page.locator('.hero-actions .btn-primary')).toBeEnabled();
 });
 
 test('Info abre programação por dia além dos 12 primeiros itens, sem lotar o card ou exceder 72 horas', async ({ page }) => {
@@ -616,7 +721,7 @@ test('segurar Enter alterna uma vez, mesmo com repetição, e o toque curto cont
   await expect(channel.locator('.wl-btn')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.player')).toHaveCount(0);
   await page.keyboard.press('Enter');
-  await expect(page.locator('.player.is-preview.is-wide')).toBeVisible();
+  await expect(page.locator('.player.is-preview:not(.is-wide)')).toBeVisible();
   await page.keyboard.press('Escape');
   await go(page, 'home');
   await expect(page.locator('.hero-actions .btn-primary')).toBeFocused();

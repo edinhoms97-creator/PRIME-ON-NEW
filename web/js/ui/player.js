@@ -37,8 +37,9 @@ class Player {
     this.muted = false;
     this.sequence = 0;
     this.render(opts);
-    // TV começa em 16:9 sem recorte. Filmes e episódios mantêm o ajuste original.
-    this.setAspect(this.live);
+    // Canais, filmes e episódios começam com o mesmo ajuste proporcional.
+    // Preencher (inclusive 16:9 na TV) é uma escolha manual do usuário.
+    this.setAspect(false);
     this.select(opts);
   }
 

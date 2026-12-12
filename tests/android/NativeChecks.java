@@ -12,8 +12,14 @@ public final class NativeChecks {
         checkSize(1280, 720, 1920, 1080, false, 1280, 720);
         checkSize(1280, 720, 1080, 1920, false, 405, 720);
         checkSize(800, 600, 1920, 1080, false, 800, 450);
-        // TV: estender o sinal 4:3, quadrado ou vertical ao mesmo quadro 16:9.
-        for (int[] signal : new int[][] {{640, 480}, {1024, 1024}, {1080, 1920}, {2560, 1080}}) {
+        // Ajustar tem o mesmo resultado para o canal e o filme, inclusive em
+        // telas ultralargas. Só o botão Preencher estende o sinal a 16:9.
+        for (int[] signal : new int[][] {{640, 480}, {1920, 1080}, {1024, 1024}, {1080, 1920}, {2560, 1080}}) {
+            for (int[] screen : new int[][] {{800, 600}, {1920, 1080}, {2400, 1080}}) {
+                int w = screen[0], h = screen[1];
+                int[] movie = VideoFrame.bounds(w, h, signal[0], signal[1], false, false, 0, 0, 1, 1);
+                checkBounds(VideoFrame.bounds(w, h, signal[0], signal[1], true, false, 0, 0, 1, 1), movie);
+            }
             checkBounds(VideoFrame.bounds(1920, 1080, signal[0], signal[1], true, true, 0, 0, 1, 1),
                     0, 0, 1920, 1080);
             checkBounds(VideoFrame.bounds(2400, 1080, signal[0], signal[1], true, true, 0, 0, 1, 1),
@@ -22,6 +28,8 @@ public final class NativeChecks {
                     0, 75, 800, 450);
         }
         // Prévia no canto direito, inclusive antes dos metadados do canal.
+        checkBounds(VideoFrame.bounds(1920, 1080, 0, 0, true, false, .4, .1, .75, .45),
+                768, 108, 672, 378);
         checkBounds(VideoFrame.bounds(1920, 1080, 0, 0, true, true, .4, .1, .75, .45),
                 768, 108, 672, 378);
         checkBounds(VideoFrame.bounds(1920, 1080, 640, 480, true, false, .4, .1, .75, .45),
@@ -35,6 +43,16 @@ public final class NativeChecks {
                 "https://appassets.androidplatform.net/index.html", "http://?nohost", "http://bad host"}) {
             if (AppClient.http(invalid) != null) throw new AssertionError(invalid);
         }
+        String query = "https://query.wikidata.org/sparql?format=json&query=SELECT%20DISTINCT%20%3Fimdb%20WHERE%20%7B%20%3Ffilm%20wdt%3AP4947%20%22123%22%3B%20wdt%3AP345%20%3Fimdb%20%7D%20LIMIT%202";
+        String catalog = "https://v3-cinemeta.strem.io/catalog/movie/top/search=Cora%C3%A7%C3%A3o%20de%20A%C3%A7o.json";
+        if (AppClient.wallpaperLookup(query) == null || AppClient.wallpaperLookup(catalog) == null) {
+            throw new AssertionError("Consultas públicas de wallpaper");
+        }
+        for (String invalid : new String[] {query.replace("P4947", "P345"), query + "&other=1", catalog + "?username=test",
+                catalog.replace("https:", "http:"), catalog.replace(".io/", ".io.test/"), catalog.replace("/top/", "/other/"),
+                catalog.replace("Cora", "%2F"), "https://panel.test/player_api.php", "https://query.wikidata.org/sparql"}) {
+            if (AppClient.wallpaperLookup(invalid) != null) throw new AssertionError("Consulta não permitida: " + invalid);
+        }
         int phone = Configuration.UI_MODE_TYPE_NORMAL | Configuration.UI_MODE_NIGHT_YES;
         int tv = Configuration.UI_MODE_TYPE_TELEVISION | Configuration.UI_MODE_NIGHT_NO;
         if (!MainActivity.supportsQuickAccess(phone, true, false)
@@ -43,7 +61,7 @@ public final class NativeChecks {
                 || MainActivity.supportsQuickAccess(phone, false, false)) {
             throw new AssertionError("QR Code: toque apenas em dispositivos móveis");
         }
-        System.out.println("OK: mini player, TV em 16:9 sem corte, VOD, destino Android e QR Code");
+        System.out.println("OK: TV e VOD proporcionais, prévia, 16:9 manual, destino Android e QR Code");
     }
 
     private static void checkBounds(int[] actual, int... expected) {

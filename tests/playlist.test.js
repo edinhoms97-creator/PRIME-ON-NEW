@@ -239,3 +239,40 @@ test('Usuários guarda somente entradas aceitas, inclusive a sessão antiga, e n
   await forgetUser(b);
   assert.deepEqual(await users(), []);
 });
+
+test('a atualização só renova a ficha legada consultada e não perde a anterior em falha', async t => {
+  const { data, calls } = panel(t);
+  const session = account('artes');
+  const first = new XtreamProvider(session);
+  await first.load();
+  await first.cache.write('vod:7', { plot: 'Ficha da 1.1.4', poster: '/poster.jpg' });
+  const next = new XtreamProvider(session);
+  await next.load({ restore: true });
+  delete data.get_vod_info;
+  assert.equal((await next.detail('vod', '7')).plot, 'Ficha da 1.1.4');
+  data.get_vod_info = { info: { imdb_id: 'tt1701001', plot: 'Ficha renovada' } };
+  const movie = { kind: 'vod', ...await next.detail('vod', '7') };
+  assert.equal(movie.plot, 'Ficha renovada');
+  assert.equal(await next.wallpaper(movie, new AbortController().signal), 'https://images.metahub.space/background/medium/tt1701001/img');
+  assert.equal((await next.detail('vod', '7')).imdbId, movie.imdbId);
+  assert.deepEqual(calls.slice(7), ['get_vod_info', 'get_vod_info']);
+});
+
+test('a busca externa isola a conta, não retransmite nomes privados nem memoriza falha da rede', async t => {
+  const { calls } = panel(t);
+  const session = account('acesso-privado');
+  const provider = new XtreamProvider(session);
+  await provider.load();
+  const lookup = movie => provider.wallpaper({ kind: 'vod', id: '7', ...movie }, new AbortController().signal);
+  assert.equal(await lookup({ title: session.username, originalTitle: `Item ${session.password}` }), '');
+  assert.equal(await lookup({ title: 'painel.test' }), '');
+  assert.equal(await lookup({ title: 'Canal', kind: 'live' }), '');
+  assert.equal(calls.length, 7);
+  const response = t.mock.method(globalThis, 'fetch', async () => { throw new Error('sem rede'); });
+  const movie = { title: 'Luzes', year: '2025' };
+  await assert.rejects(lookup(movie));
+  response.mock.mockImplementation(async () => Response.json({ metas: [{ name: 'Luzes', year: 2025, id: 'tt1000123' }] }));
+  assert.equal(await lookup(movie), 'https://images.metahub.space/background/medium/tt1000123/img');
+  assert.equal(await lookup(movie), 'https://images.metahub.space/background/medium/tt1000123/img');
+  assert.equal(response.mock.callCount(), 2);
+});

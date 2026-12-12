@@ -2,6 +2,7 @@ import { rememberUser } from '../core/accounts.js';
 import { CATALOG_TTL, DAY, EPG_TTL, PlaylistCache, fresh } from '../core/cache.js';
 import { store } from '../core/store.js';
 import { demoCatalog } from './demo.js';
+import { findMovieId, wallpaperUrl } from './wallpaper.js';
 import { guideWindow, nowPlaying, XtreamClient, XtreamError } from './xtream.js';
 
 const KINDS = ['live', 'vod', 'series'];
@@ -166,17 +167,17 @@ export class XtreamProvider {
 
   // Compartilha o pedido entre Hero, detalhes e player. Após atualizar a
   // playlist, as fichas e o EPG só serão renovados quando estiverem visíveis.
-  async cached(key, ttl, fetcher) {
+  async cached(key, ttl, fetcher, revision) {
     if (this.pending.has(key)) return this.pending.get(key);
     const task = async () => {
       const saved = await this.cache.read(key);
       if (this.disposed) throw new XtreamError('cancelled');
-      if (saved && saved.time >= this.catalog.updatedAt && fresh(saved.time, ttl)) return saved.data;
+      if (saved && saved.revision === revision && saved.time >= this.catalog.updatedAt && fresh(saved.time, ttl)) return saved.data;
       try {
         if (globalThis.navigator?.onLine === false) throw new XtreamError('network');
         const result = await fetcher();
         if (this.disposed) throw new XtreamError('cancelled');
-        await this.cache.write(key, result);
+        await this.cache.write(key, result, Date.now(), revision);
         return result;
       } catch (error) {
         if (saved && !['auth', 'cancelled'].includes(error.code)) return saved.data;
@@ -191,9 +192,29 @@ export class XtreamProvider {
   async detail(kind, id) {
     const item = this.catalog[kind]?.items.find(x => x.id === id);
     if (!item) throw new XtreamError('empty');
-    const details = await this.cached(`${kind}:${id}`, CATALOG_TTL, () =>
-      kind === 'series' ? this.client.seriesInfo(id) : this.client.vodInfo(id));
+    // As fichas antigas não guardavam os IDs públicos nem todos os fundos.
+    // Renovar só a ficha consultada, conservando o cache anterior se estiver offline.
+    const read = () => kind === 'series' ? this.client.seriesInfo(id) : this.client.vodInfo(id);
+    const details = await this.cached(`${kind}:${id}`, CATALOG_TTL, read, kind === 'vod' ? 'wallpaper-1' : undefined);
     return { ...item, ...details };
+  }
+
+  async wallpaper(movie, signal) {
+    if (movie.kind !== 'vod' || this.disposed || signal.aborted) return '';
+    if (movie.imdbId) return wallpaperUrl(movie.imdbId);
+    // Só os campos de identificação do filme. Ignorar até títulos malformados
+    // que repitam os dados de acesso da própria conta.
+    const reserved = [this.session.username, this.session.password, new URL(this.session.url).hostname];
+    const safe = name => {
+      if (typeof name !== 'string' || name.length > 240) return '';
+      return reserved.some(s => name === s || (s.length > 3 && name.includes(s))) ? '' : name;
+    };
+    const title = safe(movie.title), originalTitle = safe(movie.originalTitle);
+    const { tmdbId, year } = movie;
+    // Não confundir a busca provisória da lista com uma ficha mais completa.
+    const key = `wallpaper:${movie.id}:${tmdbId || ''}:${year || ''}:${originalTitle || title}`;
+    const id = await this.cached(key, 30 * 60000, () => findMovieId({ title, originalTitle, tmdbId, year }, signal));
+    return wallpaperUrl(id);
   }
 
   async epg(id, full = false, onPartial) {

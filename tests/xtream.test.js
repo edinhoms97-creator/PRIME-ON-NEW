@@ -148,7 +148,9 @@ test('Hero tem as artes alternativas da ficha e de movie_data sem mudar o pôste
   const film = await client.vodInfo(3);
   assert.equal(film.poster, client.image('/capa.jpg'));
   assert.equal(film.backdrop, client.image('/capa.jpg'));
-  assert.deepEqual(film.altBackdrops, ['/horizontal.jpg', '/cena.jpg', '/mini.jpg'].map(path => client.image(path)));
+  // Campos de capa/ícone não são candidatas a wallpaper, mesmo quando a
+  // ficha e movie_data contêm capas diferentes.
+  assert.deepEqual(film.altBackdrops, [client.image('/cena.jpg')]);
 });
 
 test('EPG aceita listas diretas e aninhadas, Base64, relógio IANA e datas absolutas', async t => {
@@ -202,4 +204,39 @@ test('XMLTV na ponte Android: fuso explícito, UTF-8, CDATA, entidades e filtro 
   assert.deepEqual(index.get('hd.br'), [{
     title: 'Ação & Informação', desc: 'O noticiário.', start: now - 1800000, end: now + 1800000,
   }]);
+});
+
+test('wallpapers da lista e da ficha, IDs públicos e nomes originais de painéis diferentes', async t => {
+  const client = make();
+  const item = client.metadata({
+    name: 'Filme [LEG]', o_name: 'Nome original', cover: '/capa.jpg',
+    wallpaper: '[{"url":"/fundo.jpg"}]', wallpaper_path: { 0: '/fundo.jpg', 1: '/fundo2.jpg' },
+    images: { backdrops: [{ file_path: '/fundo3.jpg' }] }, imdb_url: 'https://www.imdb.com/title/tt1234567/?ref=a',
+    tmdb_url: 'https://www.themoviedb.org/movie/123-um-filme?language=pt-BR',
+  });
+  assert.equal(item.title, 'Filme [LEG]');
+  assert.equal(item.originalTitle, 'Nome original');
+  assert.equal(item.poster, client.image('/capa.jpg'));
+  assert.equal(item.backdrop, client.image('/fundo.jpg'));
+  assert.deepEqual(item.altBackdrops, ['/fundo2.jpg', '/fundo3.jpg'].map(url => client.image(url)));
+  assert.equal(item.imdbId, 'tt1234567');
+  assert.equal(item.tmdbId, '123');
+  assert.equal(client.metadata({ imdb_id: 123456 }).imdbId, 'tt0123456');
+  assert.deepEqual(client.metadata({ tmdb_id: '0', imdb_id: 'tt0000000', imdb: 'https://panel.test/tt7654321' }), {});
+  const request = t.mock.method(client, 'request', async () => ({
+    movie_data: { stream_id: 12, tmdb_id: 745, background_url: '/cena2.jpg' },
+    info: { backdrop_path: '/cena1.jpg', original_title: 'Um título', imdb_id: 'tt1000100' },
+    wallpaper_url: '/cena3.jpg',
+  }));
+  const details = await client.vodInfo(12);
+  assert.equal(details.tmdbId, '745');
+  assert.equal(details.imdbId, 'tt1000100');
+  assert.equal(details.originalTitle, 'Um título');
+  assert.deepEqual([details.backdrop, ...details.altBackdrops], [1, 2, 3].map(n => client.image(`/cena${n}.jpg`)));
+  request.mock.mockImplementation(async () => [{ stream_id: 12, tmdb: '1234', imdb: 'tt7654321', movie_image: '/capa.jpg' }]);
+  const [movie] = await client.vodStreams();
+  assert.equal(movie.tmdbId, '1234');
+  assert.equal(movie.imdbId, 'tt7654321');
+  assert.equal(movie.backdrop, undefined);
+  assert.equal(movie.altBackdrops, undefined);
 });

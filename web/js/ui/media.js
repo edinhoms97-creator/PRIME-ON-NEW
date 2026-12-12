@@ -24,6 +24,9 @@ class AndroidMedia {
     this.bridge.mediaStart(this.id, o.url, o.startAt, o.kind === 'live', o.muted ? 0 : o.volume, o.cover);
     if (o.kind === 'live' && this.bridge.mediaBounds) {
       this.sync = () => {
+        // Em tela cheia, usar exatamente a área nativa dos filmes, sem
+        // arredondar de pixels físicos para pixels CSS e de volta.
+        if (!this.area.closest('.is-preview')) return this.bridge.mediaBounds(this.id, 0, 0, 1, 1);
         const { left, top, right, bottom } = this.area.getBoundingClientRect();
         if (right > left && bottom > top) this.bridge.mediaBounds(this.id,
           left / innerWidth, top / innerHeight, right / innerWidth, bottom / innerHeight);

@@ -118,7 +118,8 @@ public final class PlaybackTest {
                         + JSONObject.quote(panel.url("/").toString()) + ",'teste','" + password + "'][i]);"
                         + "document.querySelector('.login-btn').click()");
                 String loaded = "document.querySelector('.hero-plot')?.textContent === 'Ficha local'"
-                        + " && document.querySelector('.hero-media img')?.src.endsWith('/hist-1.jpg')";
+                        + " && document.querySelector('.hero-media img')?.src.endsWith('/hist-1.jpg')"
+                        + " && getComputedStyle(document.querySelector('.hero-media img')).objectFit === 'contain'";
                 await("playlist, ficha e Hero horizontal via Xtream", loaded);
                 assertEquals(8, panel.getRequestCount()); // autenticação, seis listas, uma ficha
                 // A Home posiciona o foco no primeiro frame, que pode vir depois da ficha local.
@@ -137,10 +138,15 @@ public final class PlaybackTest {
                 js("document.querySelector('.hero-actions .btn-primary').click()");
                 await("progresso do MP4", "document.documentElement.classList.contains('native-player')"
                         + " && Number(document.querySelector('.seek-input')?.value) > 0.3");
+                int[] movieFrame = new int[4];
                 app.onActivity(activity -> {
                     TextureView texture = find(activity.getWindow().getDecorView(), TextureView.class);
                     assertNotNull("Vídeo nativo ausente", texture);
                     assertEquals(4.0 / 3.0, (double) texture.getWidth() / texture.getHeight(), 0.01);
+                    movieFrame[0] = texture.getLeft();
+                    movieFrame[1] = texture.getTop();
+                    movieFrame[2] = texture.getWidth();
+                    movieFrame[3] = texture.getHeight();
                     View frame = (View) texture.getParent();
                     assertTrue(texture.getWidth() <= frame.getWidth() && texture.getHeight() <= frame.getHeight());
                 });
@@ -169,6 +175,9 @@ public final class PlaybackTest {
                 });
                 await("player em tela cheia", "!!document.querySelector('.player-hud')");
                 assertSame(preview, checkChannel(false));
+                // A mesma fonte 4:3 deve ter o mesmo quadro do filme, sem esticar a 16:9.
+                app.onActivity(activity -> assertArrayEquals(movieFrame, new int[]{
+                        preview.getLeft(), preview.getTop(), preview.getWidth(), preview.getHeight() }));
                 checkVideoClick("Pausar");
                 app.onActivity(MainActivity::onBackPressed);
                 await("voltar ao mini player", guide);
@@ -258,8 +267,9 @@ public final class PlaybackTest {
                 TextureView view = find(activity.getWindow().getDecorView(), TextureView.class);
                 if (view == null || !view.isAvailable() || view.getHeight() == 0) return;
                 View stage = (View) view.getParent();
-                if (Math.abs((double) view.getWidth() / view.getHeight() - 16.0 / 9) > .02) return;
-                if (preview != (view.getWidth() < stage.getWidth() * .6)) return;
+                if (Math.abs((double) view.getWidth() / view.getHeight() - 4.0 / 3) > .02) return;
+                boolean mini = view.getWidth() < stage.getWidth() * .6 && view.getHeight() < stage.getHeight() * .6;
+                if (preview != mini) return;
                 assertTrue(view.getLeft() >= 0 && view.getTop() >= 0);
                 assertTrue(view.getRight() <= stage.getWidth() && view.getBottom() <= stage.getHeight());
                 if (preview) assertTrue(view.getLeft() > stage.getWidth() * .25 && view.getTop() > 0);
@@ -286,7 +296,7 @@ public final class PlaybackTest {
             }
             SystemClock.sleep(200);
         }
-        throw new AssertionError("TV 16:9: prévia=" + preview + ", quadro=" + java.util.Arrays.toString(bounds)
+        throw new AssertionError("TV proporcional 4:3: prévia=" + preview + ", quadro=" + java.util.Arrays.toString(bounds)
                 + ", cantos brancos=" + white);
     }
 

@@ -2,8 +2,8 @@ package com.primeon.stream;
 
 /** Geometria em pixels da superfície Android atrás da interface. */
 final class VideoFrame {
-    // Retorna x, y, largura, altura. Para canais, Preencher estende o sinal
-    // inteiro a 16:9 dentro da área disponível, nunca amplia além das bordas.
+    // Retorna x, y, largura e altura. Ajustar é igual em TV e em filmes;
+    // o quadro 16:9 fixo é exclusivo do modo manual Preencher nos canais.
     static int[] bounds(int sw, int sh, int vw, int vh, boolean live, boolean fill,
                         double left, double top, double right, double bottom) {
         int x = edge(left, sw), y = edge(top, sh);
@@ -17,6 +17,9 @@ final class VideoFrame {
     }
 
     static int[] size(int width, int height, int videoWidth, int videoHeight, boolean cover) {
+        // Enquanto o decoder não informou a proporção, já limitar a superfície
+        // à janela da prévia. O primeiro evento de tamanho recalcula o encaixe.
+        if (videoWidth <= 0 || videoHeight <= 0) return new int[] { width, height };
         double sx = (double) width / videoWidth;
         double sy = (double) height / videoHeight;
         double scale = cover ? Math.max(sx, sy) : Math.min(sx, sy);

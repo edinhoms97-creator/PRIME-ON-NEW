@@ -60,12 +60,14 @@ export class PlaylistCache {
     return null;
   }
 
-  async write(key, data, time = Date.now()) {
+  async write(key, data, time = Date.now(), revision) {
     const id = this.prefix + key;
+    const entry = { time, data };
+    if (revision) entry.revision = revision;
     try {
       const db = await openDatabase();
-      if (db) await transact(db, 'readwrite', table => table.put({ time, data }, id));
-      else localStorage.setItem(id, JSON.stringify({ time, data }));
+      if (db) await transact(db, 'readwrite', table => table.put(entry, id));
+      else localStorage.setItem(id, JSON.stringify(entry));
       return true;
     } catch { return false; }
   }

@@ -153,7 +153,6 @@ final class NativePlayer {
     private void resize() {
         int w = stage.getWidth(), h = stage.getHeight();
         if (texture == null || w <= 0 || h <= 0) return;
-        if (!(live && cover) && (width <= 0 || height <= 0)) return;
         int[] frame = VideoFrame.bounds(w, h, width, height, live, cover, left, top, right, bottom);
         FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) texture.getLayoutParams();
         if (layout.leftMargin == frame[0] && layout.topMargin == frame[1]

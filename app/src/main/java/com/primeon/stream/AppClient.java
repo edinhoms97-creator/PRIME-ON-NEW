@@ -82,6 +82,10 @@ final class AppClient extends WebViewClient {
         if (path == null || path.contains("..") || path.contains("\\")) return failure(400);
         if (request.isForMainFrame() && !"/index.html".equals(path)) return failure(403);
         if ("/xtream-api".equals(path)) return panel(header(request, "X-Prime-Endpoint"));
+        if ("/wallpaper-api".equals(path)) {
+            URI target = wallpaperLookup(header(request, "X-Prime-Catalog"));
+            return target == null ? failure(400) : download(target, false, true);
+        }
         String mime = mime(path);
         if (mime == null) return failure(404);
         try {
@@ -124,19 +128,36 @@ final class AppClient extends WebViewClient {
         } catch (IllegalArgumentException invalid) { return null; }
     }
 
-    // WebView chama shouldInterceptRequest fora da UI. Entregar o corpo como
-    // stream evita uma cópia extra (e um evaluateJavascript gigante) por playlist.
+    // Rota independente do Xtream. Somente busca de filmes e mapeamento de
+    // um ID numérico fixo; nem consultas livres nem destinos do painel.
+    static URI wallpaperLookup(String value) {
+        URI uri = http(value);
+        if (uri == null || !"https".equals(uri.getScheme()) || value.length() > 1500) return null;
+        if ("v3-cinemeta.strem.io".equals(uri.getRawAuthority()) && uri.getRawQuery() == null
+                && uri.getPath().matches("/catalog/movie/top/search=[^/\\\\@=<>%\\p{Cntrl}]{1,140}\\.json")) return uri;
+        if ("query.wikidata.org".equals(uri.getRawAuthority()) && "/sparql".equals(uri.getRawPath())
+                && uri.getQuery() != null && uri.getQuery().matches(
+                "format=json&query=SELECT DISTINCT \\?imdb WHERE \\{ \\?film wdt:P4947 \"[1-9][0-9]{0,9}\"; wdt:P345 \\?imdb \\} LIMIT 2")) return uri;
+        return null;
+    }
+
     private static WebResourceResponse panel(String endpoint) {
         URI target = http(endpoint);
         if (target == null || target.getRawQuery() == null) return failure(400);
         boolean xml = target.getRawPath().endsWith("/xmltv.php");
         if (!xml && !target.getRawPath().endsWith("/player_api.php")) return failure(400);
+        return download(target, xml, false);
+    }
+
+    // WebView chama shouldInterceptRequest fora da UI. Entregar o corpo como
+    // stream evita uma cópia extra (e um evaluateJavascript gigante) por playlist.
+    private static WebResourceResponse download(URI target, boolean xml, boolean wallpaper) {
         HttpURLConnection connection = null;
         boolean streaming = false;
         try {
             connection = (HttpURLConnection) target.toURL().openConnection();
-            connection.setConnectTimeout(9000);
-            connection.setReadTimeout(18000);
+            connection.setConnectTimeout(wallpaper ? 2000 : 9000);
+            connection.setReadTimeout(wallpaper ? 2000 : 18000);
             connection.setUseCaches(false);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("User-Agent", USER_AGENT);
