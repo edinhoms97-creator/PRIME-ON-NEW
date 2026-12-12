@@ -1,25 +1,29 @@
-# PRIME ON 1.2.0
+# PRIME ON 1.2.1
 
 Player Xtream Codes para Android e Android TV, com a mesma interface disponível para teste no navegador. O aplicativo não fornece assinaturas, canais ou conteúdo de terceiros. Use uma conta e mídia autorizadas.
 
 ## Instalar e começar
 
-1. **[Baixar PRIME ON 1.2.0 — APK release assinado (4,16 MB)](./downloads/PRIME-ON-1.2.0-release.apk?raw=true)**. Para Android 7.0 ou mais recente com Android System WebView atualizado. Não é necessário extrair o APK.
-2. **Pode atualizar diretamente as releases 1.1.2 a 1.1.9 deste repositório**, preservando a sessão e os dados locais. Se já instalou um APK de outra assinatura, leia a seção abaixo antes de continuar. A versão de teste `.debug` pode permanecer instalada.
-3. Abra o APK no dispositivo ou use `adb install -r PRIME-ON-1.2.0-release.apk`. Confira a versão em **Informações do app** no Android. A tela de login foi preservada, inclusive o texto da versão anterior no rodapé.
+1. **[Baixar PRIME ON 1.2.1 — APK release assinado (4,16 MB)](./downloads/PRIME-ON-1.2.1-release.apk?raw=true)**. Para Android 7.0 ou mais recente com Android System WebView atualizado. Não é necessário extrair o APK.
+2. **Pode atualizar diretamente as releases 1.1.2 a 1.2.0 deste repositório**, preservando a sessão e os dados locais. Se já instalou um APK de outra assinatura, leia a seção abaixo antes de continuar. A versão de teste `.debug` pode permanecer instalada.
+3. Abra o APK no dispositivo ou use `adb install -r PRIME-ON-1.2.1-release.apk`. Confira a versão em **Informações do app** no Android. A tela de login foi preservada, inclusive o texto da versão anterior no rodapé.
 4. Na tela **Xtream Codes**, informe o host ou a URL base do painel, usuário e senha nos campos separados. São aceitos porta, subpasta e o sufixo `player_api.php` ou `get.php`. Sem esquema, o app tenta HTTPS. Use o endereço final do servidor: a API não encaminha credenciais em redirecionamentos.
 5. Sem uma conta, use **Entrar em modo demonstração**. O catálogo é local e a reprodução é simulada e identificada como **DEMO**. Para trocar de conta, abra **Perfil → Sair da conta**. À esquerda do login, abra **USUÁRIOS** e selecione um acesso para reconectar. Para apagar um acesso, escolha **Remover → Confirmar**.
 
 ### Assinatura
 
-- A release 1.2.0 (código 13) usa `com.primeon.stream` e o mesmo certificado das releases 1.1.2 a 1.1.9. A instalação por cima do 1.0.0 original ou da versão 1.3.0 assinada com outra chave **não é compatível**. Desinstalar uma versão incompatível apaga seus dados locais, inclusive sessão, favoritos e histórico. Tenha os dados de acesso em mãos.
-- SHA-256 do **arquivo**: `a6d930eac6f747afb6cf386fb64847891a31b566cefb85c600e2663d11fd3193`.
-- Para conferir, execute `apksigner verify --verbose --print-certs PRIME-ON-1.2.0-release.apk`. A impressão digital SHA-256 do **certificado** da release é `e6c76d513fcb7ec12164422ca1f53b8f2c47beac739597ec31670cab82804f0e`. Não é o hash do arquivo. Atualizações dessa instalação devem manter a mesma chave de distribuição.
+- A release 1.2.1 (código 14) usa `com.primeon.stream` e o mesmo certificado das releases 1.1.2 a 1.2.0. A instalação por cima do 1.0.0 original ou da versão 1.3.0 assinada com outra chave **não é compatível**. Desinstalar uma versão incompatível apaga seus dados locais, inclusive sessão, favoritos e histórico. Tenha os dados de acesso em mãos.
+- SHA-256 do **arquivo**: `f224acdc76ef1ce775bdbc4dc838f68be3b417683ce7b4b9d123936f40362725`.
+- Para conferir, execute `apksigner verify --verbose --print-certs PRIME-ON-1.2.1-release.apk`. A impressão digital SHA-256 do **certificado** da release é `e6c76d513fcb7ec12164422ca1f53b8f2c47beac739597ec31670cab82804f0e`. Não é o hash do arquivo. Atualizações dessa instalação devem manter a mesma chave de distribuição.
 - Os testes usam `com.primeon.stream.debug`, outra instalação com dados próprios. O [workflow Android](.github/workflows/android.yml) valida a compilação da variante release **sem a chave privada** e publica apenas o artefato de teste `PRIME-ON-Android-debug`.
 
 ## O que mudou
 
-A **1.2.0** substitui o player e corrige a abertura em TVs. Login, acessos salvos, Home, fichas, menus, grades e cache de 72 horas continuam como na 1.1.9.
+A **1.2.1** prioriza a navegação pelas pastas de canais, mantendo o visual e o player da 1.2.0. A lista aparece sem aguardar a programação; consultas para canais visíveis começam em segundo plano após a navegação se estabilizar. A fila é compartilhada entre telas, com até três resumos simultâneos, e descarta consultas pendentes de linhas que saíram de vista. Resumos recentes são reutilizados em memória e o cache persistente continua válido. Uma consulta já iniciada pode terminar, mas sua resposta não altera uma linha que saiu da tela. O canal em reprodução não é interrompido.
+
+No controle remoto, → em Favoritos ou Watch List leva à grade, em vez da caixa de pesquisa; ← na primeira coluna retorna à pasta ativa. Isso também vale para as demais pastas de TV, filmes e séries. A velocidade efetiva depende da TV Box, da rede e do painel; os logos ainda dependem do carregamento de imagens. O guia completo do canal selecionado continua disponível sem esperar a fila de resumos.
+
+### Player e abertura da 1.2.0
 
 - **Abertura em TVs:** o Android decodifica o PNG local e o encaixa inteiro em uma camada nativa. Conta pelo menos 1,8 s a partir do primeiro desenho visível, enquanto o WebView prepara o login ou restaura a sessão. Há uma saída de segurança se a imagem ou o WebView falhar.
 - **TV ao vivo:** o cabeçalho e o EPG em tela cheia acompanham o canal no ar. É possível rolar a programação, abrir os dados de uma atração e voltar à lista sem reiniciar o vídeo. Só confirmar outra opção ou usar as teclas de canal muda a sintonia.
