@@ -10,6 +10,7 @@ import { renderDetail } from './screens/detail.js';
 import { renderHome } from './screens/home.js';
 import { renderList, renderRail } from './screens/list.js';
 import { renderLogin } from './screens/login.js';
+import { dismissSplash } from './ui/brand.js';
 import { disposeGrids } from './ui/grid.js';
 import { closeMenus } from './ui/header.js';
 import { isPlayerOpen, closePlayer } from './ui/player.js';
@@ -183,3 +184,4 @@ async function start() {
 }
 
 start();
+dismissSplash();

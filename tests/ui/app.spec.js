@@ -72,6 +72,44 @@ async function login(page, catalog, native = false) {
   return calls;
 }
 
+test('a arte de abertura aparece antes do JavaScript e só na inicialização', async ({ page }) => {
+  const gate = Promise.withResolvers();
+  await page.route('**/js/bundle.js', async route => {
+    await gate.promise;
+    return route.fallback();
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`${origin}/index.html`, { waitUntil: 'commit' });
+  const splash = page.locator('#splash');
+  try {
+    await expect(splash).toBeVisible();
+    await expect(splash).toHaveJSProperty('naturalWidth', 1280);
+    await expect(splash).toHaveJSProperty('naturalHeight', 720);
+    await expect(splash).toHaveCSS('object-fit', 'cover');
+    expect(await splash.boundingBox()).toEqual({ x: 0, y: 0, width: 1280, height: 720 });
+    await expect(page.locator('.login-card')).toHaveCount(0);
+  } finally {
+    gate.resolve();
+  }
+  await expect(splash).toHaveCount(0);
+  await expect(page.locator('.login-title .brand-logo')).toHaveJSProperty('naturalWidth', 256);
+  await expect(page.locator('.field input').first()).toBeFocused();
+  await page.locator('button.login-link').click();
+  await expect(page.locator('.brand .brand-logo')).toHaveJSProperty('naturalHeight', 256);
+  await go(page, 'tv');
+  await page.getByRole('link', { name: 'PRIME ON' }).click();
+  await expect(page.locator('.hero-title')).toBeVisible();
+  await expect(splash).toHaveCount(0);
+});
+
+test('falha na imagem de abertura não impede a entrada', async ({ page }) => {
+  await page.route('**/prime-on-splash.png', route => route.abort());
+  await page.goto(`${origin}/index.html`);
+  await expect(page.locator('#splash')).toHaveCount(0);
+  await page.locator('button.login-link').click();
+  await expect(page.locator('.hero-title')).toBeVisible();
+});
+
 test('preserva a grade da TV e a hierarquia do Hero em tamanhos distintos', async ({ page }) => {
   await page.goto(`${origin}/index.html?demo=1`);
   await expect(page.locator('.hero-dots button')).toHaveCount(12);
@@ -325,6 +363,7 @@ test('entrada restaura o formulário no erro e mantém o carregamento até a úl
   await page.locator('.login-btn').click();
   await expect.poll(() => calls).toContain('get_series');
   await expect(page.locator('.loading-screen[role="status"]')).toContainText('Carregando playlist');
+  await expect(page.locator('.loading-screen .brand-logo')).toHaveJSProperty('naturalWidth', 256);
   await expect(page.locator('.loading-screen .spinner')).toBeVisible();
   await expect(page.locator('.login-form, .hero')).toHaveCount(0);
   finish(data().get_series);

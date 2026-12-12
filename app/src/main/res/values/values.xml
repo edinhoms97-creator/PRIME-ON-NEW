@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">PRIME ON</string>
-    <style name="Theme.PrimeOn" parent="android:style/Theme.Material.NoActionBar">
+    <style name="PrimeOnBase" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#070707</item>
         <item name="android:statusBarColor">#000000</item>
         <item name="android:navigationBarColor">#000000</item>
         <item name="android:colorAccent">#ffffff</item>
         <item name="android:windowNoTitle">true</item>
+    </style>
+    <style name="Theme.PrimeOn" parent="PrimeOnBase">
+        <item name="android:windowBackground">@drawable/launch_background</item>
     </style>
 </resources>

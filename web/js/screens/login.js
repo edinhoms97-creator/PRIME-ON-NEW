@@ -2,6 +2,7 @@ import { demoSession, loadCatalog } from '../api/provider.js';
 import { h, icon } from '../core/dom.js';
 import { router } from '../core/router.js';
 import { XtreamError } from '../api/xtream.js';
+import { brandLogo } from '../ui/brand.js';
 import { toast } from '../ui/toast.js';
 import { loadingScreen } from '../ui/states.js';
 
@@ -72,12 +73,12 @@ export function renderLogin(initialError = '') {
     msg);
 
   const card = h('div', { class: 'login-card' },
-    h('div', { class: 'login-title' }, 'XTREAM CODES', h('span', { class: 'play' })),
+    h('div', { class: 'login-title' }, brandLogo(), 'XTREAM CODES'),
     h('div', { class: 'login-sub' }, 'PRIME ON'),
     form,
     h('div', { class: 'login-foot' },
       demo,
-      h('span', { class: 'login-link', style: { textDecoration: 'none', cursor: 'default' } }, 'v1.1.1')),
+      h('span', { class: 'login-link', style: { textDecoration: 'none', cursor: 'default' } }, 'v1.1.2')),
     h('p', { class: 'login-note' }, 'Use o host ou a URL do painel Xtream Codes. Prefira HTTPS. A sessão fica neste aparelho ou, na web, nesta aba.'));
 
   login.appendChild(card);

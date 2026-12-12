@@ -9,6 +9,8 @@
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:logo="@mipmap/ic_launcher"
         android:banner="@drawable/tv_banner"
         android:theme="@style/Theme.PrimeOn"
         android:allowBackup="false"
@@ -17,6 +19,7 @@
         android:usesCleartextTraffic="true">
         <activity
             android:name="com.primeon.stream.MainActivity"
+            android:banner="@drawable/tv_banner"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape"

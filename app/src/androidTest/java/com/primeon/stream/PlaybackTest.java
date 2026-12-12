@@ -77,7 +77,8 @@ public final class PlaybackTest {
             panel.start(InetAddress.getLoopbackAddress(), 0);
             try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
                 scenario = app;
-                await("login", "document.querySelector('.login-btn') && window.PrimeNative?.apiVersion() === 2");
+                String ready = "!document.getElementById('splash') && document.querySelector('.brand-logo')?.naturalWidth === 256";
+                await("abertura, logo e login", ready + " && document.querySelector('.login-btn') && window.PrimeNative?.apiVersion() === 2");
                 js("document.querySelectorAll('.field input').forEach((el,i) => el.value = ["
                         + JSONObject.quote(panel.url("/").toString()) + ",'teste','" + password + "'][i]);"
                         + "document.querySelector('.login-btn').click()");
@@ -111,7 +112,7 @@ public final class PlaybackTest {
                 app.onActivity(activity -> assertNull(find(activity.getWindow().getDecorView(), TextureView.class)));
                 int requests = panel.getRequestCount();
                 app.recreate();
-                await("sessão, Watch List e IndexedDB após recriar a Activity", loaded + " && " + added);
+                await("sessão, Watch List e IndexedDB após recriar a Activity", ready + " && " + loaded + " && " + added);
                 assertEquals(requests, panel.getRequestCount());
                 js("document.querySelector('.header .avatar').click(); document.querySelector('.menu-item.is-danger').click()");
                 await("logout", "document.querySelector('.login-btn') && window.PrimeNative.readSession() === ''");

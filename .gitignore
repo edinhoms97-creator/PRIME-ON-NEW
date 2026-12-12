@@ -1,6 +1,7 @@
 # Arquivos locais, chaves e binários de distribuição
 /dropbox/
 /entrega/
+/.signing/
 *.apk
 *.aab
 *.idsig
