@@ -3,7 +3,7 @@ import { XtreamError } from './api/xtream.js';
 import { CATALOG_TTL } from './core/cache.js';
 import { television } from './core/device.js';
 import { qs, clear } from './core/dom.js';
-import { initKeyboard } from './core/keys.js';
+import { initKeyboard, focusInitial } from './core/keys.js';
 import { router } from './core/router.js';
 import { store } from './core/store.js';
 import { renderCatalog } from './screens/catalog.js';
@@ -36,6 +36,8 @@ function mount(node) {
   clear(screenEl);
   screenEl.appendChild(node);
   mounted = node;
+  // Coloca o D-pad no conteúdo assim que a tela pinta, sem esperar um toque.
+  requestAnimationFrame(() => focusInitial(node));
 }
 
 const ROUTES = {

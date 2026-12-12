@@ -58,9 +58,11 @@ export function mediaGrid(kind, items, onOpen) {
   const provider = getProvider();
   const guide = live && provider.kind !== 'demo' ? visibleGuide(provider) : null;
   let index = 0;
+  // A margem monta o próximo lote antes de o foco alcançar a borda: no controle
+  // remoto não existe rolagem por gesto para revelar o que ainda não foi criado.
   const observer = new IntersectionObserver(entries => {
     if (grid.isConnected && entries.some(e => e.isIntersecting)) appendPage();
-  });
+  }, { rootMargin: '0px 0px 900px 0px' });
   function appendPage() {
     observer.disconnect();
     const end = Math.min(index + 60, items.length);

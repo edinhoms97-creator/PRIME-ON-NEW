@@ -81,7 +81,10 @@
    botão inteiro (incluindo legenda); a imagem nunca dimensiona a linha. */
 [data-hold]{user-select:none;-webkit-touch-callout:none}
 [data-hold] img{-webkit-user-drag:none}
-.grid{display:grid;gap:var(--gutter);grid-template-columns:repeat(auto-fill,var(--card-width));align-items:start}
+.grid{display:grid;gap:var(--gutter);grid-template-columns:repeat(auto-fill,var(--card-width));align-items:start;min-width:0}
+/* Nenhum card pode crescer além da coluna: era isso que empilhava a grade
+   quando o WebView da TV aplicava escala própria sobre a largura calculada. */
+.grid>*, .rail>*{min-width:0;max-width:100%}
 .shell-body--split .grid{grid-template-columns:repeat(var(--card-columns),minmax(0,1fr))}
 .catalog-main>.grid-posters:first-child{padding-top:.25rem}
 .ch-card,.poster-card,.tile-card,.hist-card{

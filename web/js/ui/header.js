@@ -59,7 +59,8 @@ export function renderHeader({ active = 'home', onSearch, onLogout, user } = {})
     (user?.username || 'PN').slice(0, 2).toUpperCase());
 
   return h('header', { class: 'header' },
-    h('a', { class: 'brand', href: '#/home', focusable: true },
+    // A marca é decorativa na TV: fora do mapa de foco para o D-pad não parar nela.
+    h('a', { class: 'brand', href: '#/home' },
       'PRIME ON'),
     nav,
     h('div', { class: 'header-tools' }, search, bell, avatar));

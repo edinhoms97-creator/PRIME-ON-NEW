@@ -325,13 +325,12 @@ a.login-qr:focus-visible{outline:2px solid white;outline-offset:2px}
   .hero{padding-top:calc(var(--header-h) + .6rem);min-height:0}
 }
 
-/* Android TV, Box e Stick: as medidas do WebView vêm em pixels lógicos.
-   Escalar pela saída HDMI, sem o piso de celular nem o teto de desktop. */
+/* Android TV, Box e Stick: a TV usa exatamente o espaçamento do celular.
+   Só a raiz cresce para a leitura a três metros; margens, gutter e header
+   continuam os mesmos valores em rem do tema, sem override por vw. */
 html.tv-ui{
   font-size:1.163vw;font-size:min(1.163vw,2.2vh);
-  --shell-x:5.5vw;--header-h:calc(3rem + 10vh);
 }
-.tv-ui .shell--home{--shell-x:5.5vw}
 .tv-ui .header{gap:1.2rem}
 .tv-ui .detail-close{top:5vh}
 .tv-ui .search-top{padding:5vh var(--shell-x) 1.2rem}

@@ -6,7 +6,9 @@ import { toast } from './toast.js';
 export function artwork(sources, alt = '', eager = false) {
   const choices = [...new Set(sources.filter(Boolean))];
   if (!choices.length) return null;
-  const node = h('img', { alt, loading: eager ? 'eager' : 'lazy', decoding: 'async' });
+  // O carregamento preguiçoso não dispara em WebView de TV sem gesto de rolagem,
+  // e a grade já monta em lotes. Carregar sempre evita card sem arte no controle remoto.
+  const node = h('img', { alt, loading: 'eager', decoding: 'async' });
   const next = () => {
     if (choices.length) node.src = choices.shift();
     else { node.parentElement?.classList.add('no-art'); node.remove(); }

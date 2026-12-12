@@ -131,6 +131,18 @@ function initLongPress() {
   document.addEventListener('visibilitychange', cancel);
 }
 
+/**
+ * Primeiro foco da tela: o conteúdo, nunca a marca ou a barra de navegação.
+ * Sem isso o mapa de foco começa no topo do documento.
+ */
+export function focusInitial(root = document) {
+  const target = root.querySelector(
+    '.hero-actions [data-focus="1"], .rail [data-focus="1"], .grid [data-focus="1"], [data-focus="1"]'
+  );
+  if (target) focusEl(target, { scroll: false });
+  return target;
+}
+
 export function initKeyboard({ onEscape, onEnter } = {}) {
   initLongPress();
   addEventListener('keydown', (e) => {
