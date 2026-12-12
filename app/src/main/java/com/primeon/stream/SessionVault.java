@@ -53,10 +53,9 @@ final class SessionVault {
         if (value.isEmpty()) return "";
         try {
             if (value.startsWith("legacy1:")) {
-                String decoded = legacy.decrypt(slot, value);
-                // Ao atualizar o Android, migrar sem apagar o registro anterior se falhar.
-                if (Build.VERSION.SDK_INT >= 23) write(slot, decoded);
-                return decoded;
+                // Continua legível após atualizar o sistema. A próxima escrita
+                // usa o formato moderno sem sobrescrever na leitura.
+                return legacy.decrypt(slot, value);
             }
             if (Build.VERSION.SDK_INT < 23) return null;
             String[] parts = value.split(":", 2);
