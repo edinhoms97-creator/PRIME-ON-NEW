@@ -3,6 +3,11 @@ package com.primeon.stream;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebView;
+
+import androidx.test.core.app.ActivityScenario;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -32,6 +37,29 @@ public final class LegacyCompatibilityTest {
         try { vault.decrypt("session", android.text.TextUtils.join(":", parts)); fail("MAC deve detectar adulteração"); }
         catch (SecurityException expected) { }
         prefs.edit().clear().commit();
+    }
+
+    @Test public void activityStartsOnOldAndroid() {
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            app.onActivity(activity -> {
+                WebView web = findWeb(activity.getWindow().getDecorView());
+                assertNotNull("WebView inicializado", web);
+                assertFalse(activity.isFinishing());
+                if (!MainActivity.compatibleWebView(web.getSettings().getUserAgentString()))
+                    assertNull("WebView antigo não deve carregar código incompatível", web.getUrl());
+            });
+        }
+    }
+    private static WebView findWeb(View view) {
+        if (view instanceof WebView) return (WebView) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                WebView found = findWeb(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     @Test public void oldSessionRoundTrip() {
